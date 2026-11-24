@@ -1,0 +1,8 @@
+{
+  "workspace": ["./packages/core", "./packages/effect", "./packages/fresh"],
+  "nodeModulesDir": "none",
+  "lock": false,
+  "compilerOptions": {
+    "lib": ["deno.ns", "dom", "dom.iterable", "esnext"]
+  }
+}

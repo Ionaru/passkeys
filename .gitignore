@@ -1,0 +1,31 @@
+# Dependencies
+node_modules
+
+# Build and test output
+coverage
+dist
+*.tsbuildinfo
+.vitest
+.vitest-attachments
+__screenshots__
+test-results
+playwright-report
+
+# Editors and IDEs (keep shared VS Code recommendations)
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*~
+
+# Operating systems
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example

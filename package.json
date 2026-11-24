@@ -1,0 +1,37 @@
+{
+  "name": "passkeys",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm sync:check",
+    "fix": "oxfmt && oxlint --fix",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "lint": "oxlint",
+    "typecheck": "tsc --noEmit -p tsconfig.json && pnpm -r typecheck",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:deno": "deno test runtime-tests/",
+    "publish:dry-run": "deno publish --dry-run --allow-dirty",
+    "changeset": "changeset",
+    "changeset:version": "changeset version && pnpm sync",
+    "sync": "node scripts/sync-deno-config.ts && oxfmt packages/*/deno.json",
+    "sync:check": "node scripts/sync-deno-config.ts --check"
+  },
+  "devDependencies": {
+    "@changesets/cli": "3.0.3",
+    "@effect/vitest": "4.1.2",
+    "@types/node": "24.19.2",
+    "@vitest/browser-playwright": "5.1.0",
+    "effect": "4.1.2",
+    "oxfmt": "0.77.0",
+    "oxlint": "1.92.0",
+    "playwright": "1.65.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  },
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "packageManager": "pnpm@12.18.0"
+}

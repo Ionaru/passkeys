@@ -1,0 +1,17 @@
+{
+  "name": "@ionaru/fresh-passkeys",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/mod.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ionaru/passkeys": "workspace:*",
+    "fresh": "jsr:@fresh/core@^2.3.3"
+  }
+}

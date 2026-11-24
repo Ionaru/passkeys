@@ -1,0 +1,9 @@
+{
+  "name": "@ionaru/fresh-passkeys",
+  "version": "1.0.0",
+  "license": "MIT",
+  "exports": { ".": "./src/mod.ts" },
+  "publish": {
+    "exclude": ["**/*.test.ts", "**/*.test-d.ts", "package.json", "tsconfig*.json"]
+  }
+}
