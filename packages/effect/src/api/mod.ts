@@ -29,11 +29,5 @@ export {
   RegistrationChallengeSchema,
   RegistrationResponseSchema,
 } from './schemas.ts';
-export type {
-  AuthenticationChallenge,
-  AuthenticationResponse,
-  Passkey,
-  PasskeyChallengeSchema,
-  RegistrationChallenge,
-  RegistrationResponse,
-} from './schemas.ts';
+export type { AuthenticationChallenge, Passkey, RegistrationChallenge } from './schemas.ts';
+export type { AuthenticationResponse, RegistrationResponse } from '@ionaru/passkeys/api';

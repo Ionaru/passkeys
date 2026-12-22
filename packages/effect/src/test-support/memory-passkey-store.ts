@@ -1,7 +1,7 @@
+import { CreatePasskeyResult } from '@ionaru/passkeys/server';
 import { Effect, Layer, Option } from 'effect';
 
 import {
-  CreatePasskeyResult,
   DeletePasskeyResult,
   PasskeyStore,
   type PasskeyStoreShape,

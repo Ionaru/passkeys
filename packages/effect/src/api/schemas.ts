@@ -1,8 +1,10 @@
 import {
   type AuthenticationOptions,
+  type AuthenticationResponse,
   type PasskeyChallenge,
   passkeyLimits,
   type RegistrationOptions,
+  type RegistrationResponse,
 } from '@ionaru/passkeys/api';
 import { Schema } from 'effect';
 
@@ -32,19 +34,7 @@ export const challengeIdSchema: Schema.String = base64UrlSchema(challengeIdChara
 export const credentialIdSchema: Schema.String = base64UrlSchema(credentialIdCharacters);
 
 /** The browser's answer to a registration. Unknown keys are dropped when decoding. */
-export const RegistrationResponseSchema: Schema.Struct<{
-  readonly id: Schema.String;
-  readonly rawId: Schema.String;
-  readonly type: Schema.Literal<'public-key'>;
-  readonly response: Schema.Struct<{
-    readonly clientDataJSON: Schema.String;
-    readonly attestationObject: Schema.String;
-    readonly transports: Schema.optionalKey<Schema.$Array<Schema.String>>;
-  }>;
-  readonly authenticatorAttachment: Schema.optionalKey<
-    Schema.Literals<readonly ['platform', 'cross-platform']>
-  >;
-}> = Schema.Struct({
+export const RegistrationResponseSchema: Schema.Codec<RegistrationResponse> = Schema.Struct({
   id: credentialIdSchema,
   rawId: credentialIdSchema,
   type: Schema.Literal('public-key'),
@@ -61,27 +51,10 @@ export const RegistrationResponseSchema: Schema.Struct<{
       ),
     ),
   }),
-  authenticatorAttachment: Schema.optionalKey(Schema.Literals(['platform', 'cross-platform'])),
 }).annotate({ identifier: 'RegistrationResponse' });
 
-/** The browser's answer to a registration, as JSON. */
-export type RegistrationResponse = typeof RegistrationResponseSchema.Type;
-
 /** The browser's answer to a sign-in. Unknown keys are dropped when decoding. */
-export const AuthenticationResponseSchema: Schema.Struct<{
-  readonly id: Schema.String;
-  readonly rawId: Schema.String;
-  readonly type: Schema.Literal<'public-key'>;
-  readonly response: Schema.Struct<{
-    readonly clientDataJSON: Schema.String;
-    readonly authenticatorData: Schema.String;
-    readonly signature: Schema.String;
-    readonly userHandle: Schema.optionalKey<Schema.String>;
-  }>;
-  readonly authenticatorAttachment: Schema.optionalKey<
-    Schema.Literals<readonly ['platform', 'cross-platform']>
-  >;
-}> = Schema.Struct({
+export const AuthenticationResponseSchema: Schema.Codec<AuthenticationResponse> = Schema.Struct({
   id: credentialIdSchema,
   rawId: credentialIdSchema,
   type: Schema.Literal('public-key'),
@@ -91,37 +64,27 @@ export const AuthenticationResponseSchema: Schema.Struct<{
     signature: base64UrlSchema(passkeyLimits.signatureCharacters),
     userHandle: Schema.optionalKey(base64UrlSchema(passkeyLimits.userHandleCharacters)),
   }),
-  authenticatorAttachment: Schema.optionalKey(Schema.Literals(['platform', 'cross-platform'])),
 }).annotate({ identifier: 'AuthenticationResponse' });
-
-/** The browser's answer to a sign-in, as JSON. */
-export type AuthenticationResponse = typeof AuthenticationResponseSchema.Type;
-
-/** The schema of a started ceremony: the ID to send back, and the options for the browser. */
-export type PasskeyChallengeSchema<Options> = Schema.Struct<{
-  readonly challengeId: Schema.String;
-  readonly options: Schema.Codec<Options>;
-}>;
 
 /**
  * The options pass through as they are. `Schema.Any` does that at runtime: `Schema.Unknown`, `Schema.Json` and
  * `Schema.Record` refuse to encode keys whose value is undefined, which the WebAuthn library produces.
  */
-const challengeSchema = <Options>(identifier: string): PasskeyChallengeSchema<Options> =>
+const challengeSchema = <Options>(identifier: string): Schema.Codec<PasskeyChallenge<Options>> =>
   Schema.Struct({
     challengeId: challengeIdSchema,
     options: Schema.Any as unknown as Schema.Codec<Options>,
   }).annotate({ identifier });
 
 /** What the browser needs to create a passkey. */
-export const RegistrationChallengeSchema: PasskeyChallengeSchema<RegistrationOptions> =
+export const RegistrationChallengeSchema: Schema.Codec<RegistrationChallenge> =
   challengeSchema('RegistrationChallenge');
 
 /** What the browser needs to create a passkey, and the ID to send back with its response. */
 export type RegistrationChallenge = PasskeyChallenge<RegistrationOptions>;
 
 /** What the browser needs to sign in. */
-export const AuthenticationChallengeSchema: PasskeyChallengeSchema<AuthenticationOptions> =
+export const AuthenticationChallengeSchema: Schema.Codec<AuthenticationChallenge> =
   challengeSchema('AuthenticationChallenge');
 
 /** What the browser needs to sign in, and the ID to send back with its response. */

@@ -1,21 +1,13 @@
+import type { CreatePasskeyResult, NewPasskey } from '@ionaru/passkeys/server';
 import { Context, type Effect, type Option } from 'effect';
 
-/** A passkey as the host stores it. */
-export interface StoredPasskey {
-  readonly userId: string;
-  /** The credential ID, base64url. */
-  readonly credentialId: string;
-  /** The public key in COSE format, base64url. */
-  readonly publicKey: string;
-  /**
-   * The signature counter, an unsigned 32-bit number: a signed 32-bit integer is too small for it. Return it as a number,
-   * because some SQL drivers give a `BIGINT` as a string.
-   */
-  readonly counter: number;
-  /** How the browser can reach the authenticator. Empty when unknown. */
-  readonly transports: ReadonlyArray<string>;
-  /** Whether the passkey is synced or backed up, so that losing the device does not lose the passkey. */
-  readonly backedUp: boolean;
+/**
+ * A passkey as the host stores it. Return `counter` as a number, because some SQL drivers give a `BIGINT` as a string.
+ */
+export interface StoredPasskey extends Pick<
+  NewPasskey,
+  'userId' | 'credentialId' | 'publicKey' | 'counter' | 'transports' | 'backedUp'
+> {
   /** The name its owner sees. */
   readonly name: string;
   /** Epoch milliseconds. */
@@ -25,20 +17,7 @@ export interface StoredPasskey {
 }
 
 /** A passkey right after a ceremony verified it. */
-export interface VerifiedPasskey extends StoredPasskey {
-  /** Whether the authenticator verified the user. Always true when `userVerification` is `required`. */
-  readonly userVerified: boolean;
-}
-
-/** The outcome of `PasskeyStore.createPasskey`. */
-// oxlint-disable-next-line eslint/no-redeclare -- a const object and the union of its values
-export const CreatePasskeyResult = {
-  Created: 'created',
-  Duplicate: 'duplicate',
-} as const;
-
-/** The outcome of `PasskeyStore.createPasskey`. */
-export type CreatePasskeyResult = (typeof CreatePasskeyResult)[keyof typeof CreatePasskeyResult];
+export type VerifiedPasskey = StoredPasskey & Pick<NewPasskey, 'userVerified'>;
 
 /** The outcome of `PasskeyStore.deletePasskey`. */
 // oxlint-disable-next-line eslint/no-redeclare -- a const object and the union of its values

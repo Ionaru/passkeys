@@ -11,6 +11,7 @@ import {
 import { assertOrigins, assertRelyingPartyConfig } from './relying-party.ts';
 import type { RelyingPartyConfig } from './relying-party.ts';
 import { readCredentialId } from './response.ts';
+import { CreatePasskeyResult } from './store.ts';
 import type { NewPasskey, PasskeyStore, StoredPasskey, VerifiedCredential } from './store.ts';
 import {
   challengeTimeToLiveMilliseconds,
@@ -198,12 +199,12 @@ export function createPasskeyCeremonies(options: PasskeyCeremoniesOptions): Pass
       await assertNewCredential(credential.credentialId);
       const passkey: NewPasskey = { userId, ...credential };
       const outcome = await store.createPasskey(passkey);
-      if (outcome === 'duplicate') {
+      if (outcome === CreatePasskeyResult.Duplicate) {
         throw new PasskeyAlreadyRegistered({
           cause: new Error('Another registration stored this credential ID first'),
         });
       }
-      if (outcome !== 'created') {
+      if (outcome !== CreatePasskeyResult.Created) {
         throw new Error(
           `PasskeyStore.createPasskey must answer "created" or "duplicate", got "${String(outcome)}"`,
         );

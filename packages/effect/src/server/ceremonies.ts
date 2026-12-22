@@ -1,7 +1,9 @@
 import type {
   AuthenticationOptions,
+  AuthenticationResponse,
   PasskeyChallenge,
   RegistrationOptions,
+  RegistrationResponse,
 } from '@ionaru/passkeys/api';
 import {
   type ChallengeEntry,
@@ -10,6 +12,7 @@ import {
   challengeTimeToLiveMilliseconds,
   checkChallenge,
   createAuthenticationOptions,
+  CreatePasskeyResult,
   createRegistrationOptions,
   isChallengeId,
   type IssuedChallenge,
@@ -26,18 +29,11 @@ import {
   PasskeyUnknownCredential,
   PasskeyVerificationFailed,
 } from '../api/errors.ts';
-import type {
-  AuthenticationChallenge,
-  AuthenticationResponse,
-  Passkey,
-  RegistrationChallenge,
-  RegistrationResponse,
-} from '../api/schemas.ts';
+import type { AuthenticationChallenge, Passkey, RegistrationChallenge } from '../api/schemas.ts';
 import { attempt, refuse } from './attempt.ts';
 import { PasskeyChallenges } from './challenges.ts';
 import { PasskeyConfig } from './config.ts';
 import {
-  CreatePasskeyResult,
   DeletePasskeyResult,
   PasskeyStore,
   type StoredPasskey,

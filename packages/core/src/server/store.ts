@@ -28,7 +28,9 @@ export interface VerifiedCredential {
   readonly credentialId: string;
   /** The public key in COSE format, base64url. */
   readonly publicKey: string;
+  /** The signature counter, an unsigned 32-bit number: a signed 32-bit integer is too small for it. */
   readonly counter: number;
+  /** How the browser can reach the authenticator. Empty when unknown. */
   readonly transports: readonly string[];
   /** The user handle the passkey was created with, base64url. */
   readonly userHandle: string;
@@ -44,7 +46,14 @@ export interface NewPasskey extends VerifiedCredential {
 }
 
 /** The outcome of `PasskeyStore.createPasskey`. */
-export type CreatePasskeyResult = 'created' | 'duplicate';
+// oxlint-disable-next-line eslint/no-redeclare -- a const object and the union of its values
+export const CreatePasskeyResult = {
+  Created: 'created',
+  Duplicate: 'duplicate',
+} as const;
+
+/** The outcome of `PasskeyStore.createPasskey`. */
+export type CreatePasskeyResult = (typeof CreatePasskeyResult)[keyof typeof CreatePasskeyResult];
 
 /** The storage the host implements for passkeys. */
 export interface PasskeyStore {

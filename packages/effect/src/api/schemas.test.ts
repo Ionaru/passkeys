@@ -43,11 +43,14 @@ describe('RegistrationResponseSchema', () => {
     expect(decodeRegistration(complete)).toStrictEqual(Option.some(complete));
   });
 
-  it('drops unknown keys such as clientExtensionResults', () => {
-    expect(decodeRegistration({ ...registration, clientExtensionResults: {} })).toStrictEqual(
-      Option.some(registration),
-    );
-  });
+  it.each([{ clientExtensionResults: {} }, { authenticatorAttachment: 'something-new' }])(
+    'drops the unread key in %o',
+    (unread) => {
+      expect(decodeRegistration({ ...registration, ...unread })).toStrictEqual(
+        Option.some(registration),
+      );
+    },
+  );
 
   it('refuses a type other than public-key', () => {
     expect(decodeRegistration({ ...registration, type: 'password' })).toStrictEqual(Option.none());
@@ -119,6 +122,12 @@ describe('AuthenticationResponseSchema', () => {
 
   it('decodes a response without userHandle', () => {
     expect(decodeAuthentication(authentication)).toStrictEqual(Option.some(authentication));
+  });
+
+  it('drops an unknown authenticatorAttachment', () => {
+    expect(
+      decodeAuthentication({ ...authentication, authenticatorAttachment: 'something-new' }),
+    ).toStrictEqual(Option.some(authentication));
   });
 
   it('decodes a response with userHandle', () => {

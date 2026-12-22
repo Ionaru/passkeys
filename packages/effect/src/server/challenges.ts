@@ -1,4 +1,8 @@
-import { type ChallengeEntry, createMemoryChallengeStore } from '@ionaru/passkeys/server';
+import {
+  type ChallengeEntry,
+  createMemoryChallengeStore,
+  type MemoryChallengeStoreOptions,
+} from '@ionaru/passkeys/server';
 import { Clock, Context, Effect, Layer, Option } from 'effect';
 
 /** The storage for pending challenges. */
@@ -15,14 +19,11 @@ export interface PasskeyChallengesShape {
   readonly take: (challengeId: string) => Effect.Effect<Option.Option<ChallengeEntry>>;
 }
 
-/** Settings of `PasskeyChallenges.memory`. */
-export interface MemoryChallengesOptions {
-  /**
-   * How many pending challenges to keep per purpose. Defaults to 100000. That many sign-ups take about 35 MB with short
-   * usernames. A challenge holds the username, so limit its length.
-   */
-  readonly capacityPerPurpose?: number;
-}
+/**
+ * Settings of `PasskeyChallenges.memory`. `capacityPerPurpose` is how many pending challenges to keep per purpose, 100000 by
+ * default. A challenge holds the username, so limit its length.
+ */
+export type MemoryChallengesOptions = Pick<MemoryChallengeStoreOptions, 'capacityPerPurpose'>;
 
 const PasskeyChallengesBase: Context.ServiceClass<
   PasskeyChallenges,

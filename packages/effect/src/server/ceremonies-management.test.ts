@@ -1,3 +1,4 @@
+import type { CreatePasskeyResult } from '@ionaru/passkeys/server';
 import { assert, describe, it } from '@effect/vitest';
 import type { SoftRegisterOverrides } from '@ionaru/passkeys/testing';
 import { Data, Effect } from 'effect';
@@ -22,12 +23,7 @@ import {
   listPasskeys,
   removePasskey,
 } from './ceremonies.ts';
-import type {
-  CreatePasskeyResult,
-  DeletePasskeyResult,
-  StoredPasskey,
-  VerifiedPasskey,
-} from './store.ts';
+import type { DeletePasskeyResult, StoredPasskey, VerifiedPasskey } from './store.ts';
 
 const startTime = 1_000_000;
 

@@ -31,10 +31,11 @@ export { PasskeyConfig } from './config.ts';
 export type { PasskeyConfigShape } from './config.ts';
 export { makePasskeyHandlers, passkeyRouterConfig } from './handlers.ts';
 export type { PasskeyGroupLike, PasskeyHandlersOptions, PasskeyHooks } from './handlers.ts';
-export { CreatePasskeyResult, DeletePasskeyResult, PasskeyStore } from './store.ts';
+export { DeletePasskeyResult, PasskeyStore } from './store.ts';
 export type { PasskeyStoreShape, StoredPasskey, VerifiedPasskey } from './store.ts';
 export { PasskeyUnitOfWork } from './unit-of-work.ts';
 export type { PasskeyUnitOfWorkShape } from './unit-of-work.ts';
+export { CreatePasskeyResult } from '@ionaru/passkeys/server';
 export type {
   AddChallengeEntry,
   AuthenticateChallengeEntry,

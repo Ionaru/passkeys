@@ -51,8 +51,8 @@ export { assertRelyingPartyConfig } from './relying-party.ts';
 export type { RelyingPartyConfig, UserVerification } from './relying-party.ts';
 export { createPasskeyRoutes } from './routes.ts';
 export type { PasskeyRoute, PasskeyRoutesOptions } from './routes.ts';
+export { CreatePasskeyResult } from './store.ts';
 export type {
-  CreatePasskeyResult,
   MaybePromise,
   NewPasskey,
   PasskeyStore,
