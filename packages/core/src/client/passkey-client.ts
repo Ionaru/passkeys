@@ -4,7 +4,7 @@ import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 
 import { passkeyErrorStatus } from '../api/errors.ts';
 import type { PasskeyErrorTag } from '../api/errors.ts';
-import type { AuthenticationOptions, PasskeyChallenge, RegistrationOptions } from '../api/types.ts';
+import type { PasskeyChallenge } from '../api/types.ts';
 import { resolvePaths } from '../shared/endpoints.ts';
 import type { PasskeyEndpointConfig } from '../shared/endpoints.ts';
 import { assertPasskeysSupported } from './browser-ceremony.ts';
@@ -45,38 +45,42 @@ function isPasskeyErrorTag(value: unknown): value is PasskeyErrorTag {
   return typeof value === 'string' && Object.hasOwn(passkeyErrorStatus, value);
 }
 
-async function toRequestError(response: Response, fallback: string): Promise<PasskeyRequestError> {
+async function toRequestError(response: Response): Promise<PasskeyRequestError> {
   const body: unknown = await response.json().catch(() => null);
   const { error, _tag } = (body ?? {}) as { readonly error?: unknown; readonly _tag?: unknown };
   return new PasskeyRequestError(
-    typeof error === 'string' && error !== '' ? error : `${fallback} (${response.status})`,
+    typeof error === 'string' && error !== ''
+      ? error
+      : `Passkey request failed (${response.status})`,
     response.status,
     isPasskeyErrorTag(_tag) ? _tag : undefined,
   );
 }
 
-async function requestJson<Body>(
-  url: string,
-  requestOptions: RequestInit,
-  fallback: string,
-): Promise<Body> {
+async function requestJson<Body>(url: string, requestOptions?: RequestInit): Promise<Body> {
   const response = await fetch(url, { ...requestOptions, credentials: 'same-origin' });
   if (!response.ok) {
-    throw await toRequestError(response, fallback);
+    throw await toRequestError(response);
   }
   return (await response.json()) as Body;
 }
 
-function postJson<Body>(url: string, body: unknown, fallback: string): Promise<Body> {
-  return requestJson<Body>(
-    url,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    },
-    fallback,
-  );
+/** Gets the options, runs the browser prompt and sends its answer. Only a new account has a username. */
+async function runCeremony<Options, Result>(
+  path: string,
+  prompt: (settings: { optionsJSON: Options }) => Promise<unknown>,
+  username?: string,
+): Promise<Result> {
+  assertPasskeysSupported();
+  const query = username === undefined ? '' : `?username=${encodeURIComponent(username)}`;
+  const { challengeId, options } = await requestJson<PasskeyChallenge<Options>>(path + query);
+  const credential = await prompt({ optionsJSON: options });
+  return await requestJson<Result>(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    // JSON.stringify leaves out an undefined username.
+    body: JSON.stringify({ challengeId, username, credential }),
+  });
 }
 
 /**
@@ -87,47 +91,8 @@ export function createPasskeyClient(config: PasskeyClientConfig = {}): PasskeyCl
   const paths = resolvePaths(config);
 
   return {
-    register: async (username) => {
-      assertPasskeysSupported();
-      const { challengeId, options } = await requestJson<PasskeyChallenge<RegistrationOptions>>(
-        `${paths.register}?username=${encodeURIComponent(username)}`,
-        {},
-        'Could not start registration',
-      );
-      const credential = await startRegistration({ optionsJSON: options });
-      return postJson<{ userId: string }>(
-        paths.register,
-        { challengeId, username, credential },
-        'Registration failed',
-      );
-    },
-    login: async <User = unknown>() => {
-      assertPasskeysSupported();
-      const { challengeId, options } = await requestJson<PasskeyChallenge<AuthenticationOptions>>(
-        paths.authenticate,
-        {},
-        'Login failed',
-      );
-      const credential = await startAuthentication({ optionsJSON: options });
-      return postJson<{ user: User }>(
-        paths.authenticate,
-        { challengeId, credential },
-        'Verify failed',
-      );
-    },
-    addPasskey: async () => {
-      assertPasskeysSupported();
-      const { challengeId, options } = await requestJson<PasskeyChallenge<RegistrationOptions>>(
-        paths.addPasskey,
-        {},
-        'Could not start',
-      );
-      const credential = await startRegistration({ optionsJSON: options });
-      return postJson<{ credentialId: string }>(
-        paths.addPasskey,
-        { challengeId, credential },
-        'Add passkey failed',
-      );
-    },
+    register: (username) => runCeremony(paths.register, startRegistration, username),
+    login: () => runCeremony(paths.authenticate, startAuthentication),
+    addPasskey: () => runCeremony(paths.addPasskey, startRegistration),
   };
 }

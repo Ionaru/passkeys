@@ -3,13 +3,7 @@ import { runInNewContext } from 'node:vm';
 
 import { expect, test } from 'vitest';
 
-import {
-  checkChallenge,
-  createMemoryChallengeStore,
-  isChallengeId,
-  PasskeyChallengeInvalid,
-  PasskeyChallengeNotOwned,
-} from '@ionaru/passkeys/server';
+import { checkChallenge, createMemoryChallengeStore, isChallengeId } from '@ionaru/passkeys/server';
 import type { ChallengeEntry } from '@ionaru/passkeys/server';
 
 type Purpose = ChallengeEntry['purpose'];
@@ -50,9 +44,11 @@ test.each(purposes)('a matching %s entry that has not expired is returned as is'
 });
 
 test.each(purposes)('a missing entry is invalid for the %s purpose', (purpose) => {
-  expect(() => check(null, purpose, createExpectation(purpose))).toThrow(PasskeyChallengeInvalid);
+  expect(() => check(null, purpose, createExpectation(purpose))).toThrow(
+    expect.objectContaining({ _tag: 'PasskeyChallengeInvalid' }),
+  );
   expect(() => check(undefined, purpose, createExpectation(purpose))).toThrow(
-    PasskeyChallengeInvalid,
+    expect.objectContaining({ _tag: 'PasskeyChallengeInvalid' }),
   );
 });
 
@@ -65,7 +61,7 @@ test.each<[Purpose, Purpose]>([
   ['authenticate', 'add'],
 ])('a %s entry is invalid where the %s purpose is expected', (issued, expected) => {
   expect(() => check(createEntry(issued), expected, createExpectation(expected))).toThrow(
-    PasskeyChallengeInvalid,
+    expect.objectContaining({ _tag: 'PasskeyChallengeInvalid' }),
   );
 });
 
@@ -73,7 +69,7 @@ test.each(purposes)('a %s entry is invalid from its expiry time on', (purpose) =
   for (const expiresAt of [now, now - 1]) {
     expect(() =>
       check(createEntry(purpose, expiresAt), purpose, createExpectation(purpose)),
-    ).toThrow(PasskeyChallengeInvalid);
+    ).toThrow(expect.objectContaining({ _tag: 'PasskeyChallengeInvalid' }));
   }
 });
 
@@ -99,7 +95,7 @@ test.each(carelessEntries)(
   'a stored entry with %s is invalid for the %s purpose',
   (_description, purpose, entry) => {
     expect(() => check(entry, purpose, createExpectation(purpose))).toThrow(
-      PasskeyChallengeInvalid,
+      expect.objectContaining({ _tag: 'PasskeyChallengeInvalid' }),
     );
   },
 );
@@ -110,13 +106,13 @@ test.each<[string, string | undefined]>([
   ['an empty user ID', ''],
 ])('an add entry checked for %s is not owned', (_description, expectedUserId) => {
   expect(() => check(createEntry('add'), 'add', { now, userId: expectedUserId })).toThrow(
-    PasskeyChallengeNotOwned,
+    expect.objectContaining({ _tag: 'PasskeyChallengeNotOwned' }),
   );
 });
 
 test('an expired add entry of another user is invalid rather than not owned', () => {
   expect(() => check(createEntry('add', now), 'add', { now, userId: 'user-2' })).toThrow(
-    PasskeyChallengeInvalid,
+    expect.objectContaining({ _tag: 'PasskeyChallengeInvalid' }),
   );
 });
 
@@ -260,52 +256,20 @@ test('saving under an existing ID with another purpose replaces the entry', () =
   expect(store.takeChallenge('register-second')).toEqual(createEntry('register'));
 });
 
-test('expired entries do not take up capacity when another one is saved', () => {
+test('saving an entry removes the ones that have expired, and keeps the others', () => {
   let time = now;
-  const store = createMemoryChallengeStore({ capacityPerPurpose: 2, now: () => time });
-  const oldest = createEntry('authenticate', now + 10_000);
-  const newest = createEntry('authenticate', now + 10_000);
-  store.saveChallenge('oldest', oldest);
-  store.saveChallenge('short-lived', createEntry('authenticate', now + 1000));
-
-  time = now + 2000;
-  store.saveChallenge('newest', newest);
-
-  expect(store.takeChallenge('oldest')).toEqual(oldest);
-  expect(store.takeChallenge('newest')).toEqual(newest);
-});
-
-test('entries of a full store are searched again once another one has expired', () => {
-  let time = now;
-  const store = createMemoryChallengeStore({ capacityPerPurpose: 3, now: () => time });
-  const oldest = createEntry('authenticate', now + 10_000);
-  store.saveChallenge('oldest', oldest);
-  store.saveChallenge('first-expired', createEntry('authenticate', now + 1000));
-  store.saveChallenge('second-expired', createEntry('authenticate', now + 3000));
-
-  time = now + 2000;
-  store.saveChallenge('third', createEntry('authenticate', now + 10_000));
-  time = now + 4000;
-  store.saveChallenge('fourth', createEntry('authenticate', now + 10_000));
-
-  expect(store.takeChallenge('oldest')).toEqual(oldest);
-  expect(store.takeChallenge('third')).not.toBeNull();
-  expect(store.takeChallenge('fourth')).not.toBeNull();
-});
-
-test('an entry that expires at the moment of a save does not take up capacity', () => {
-  let time = now;
-  const store = createMemoryChallengeStore({ capacityPerPurpose: 2, now: () => time });
-  const live = createEntry('authenticate', now + 10_000);
-  const added = createEntry('authenticate', now + 10_000);
-  store.saveChallenge('live', live);
+  const store = createMemoryChallengeStore({ now: () => time });
+  const live = createEntry('authenticate', now + 1001);
   store.saveChallenge('expired', createEntry('authenticate', now + 1000));
+  store.saveChallenge('live', live);
 
   time = now + 1000;
-  store.saveChallenge('new', added);
+  store.saveChallenge('added', createEntry('authenticate', now + 2000));
 
+  // With the clock back, only an entry that is gone stays unknown.
+  time = now;
+  expect(store.takeChallenge('expired')).toBeNull();
   expect(store.takeChallenge('live')).toEqual(live);
-  expect(store.takeChallenge('new')).toEqual(added);
 });
 
 test.each([0, -1, 1.5, Number.NaN])(

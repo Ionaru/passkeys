@@ -110,17 +110,6 @@ test.each(
   expect(toPasskeyFailure(createWebAuthnError(code, 'SecurityError', name))).toBe('cancelled');
 });
 
-test.each<[string, string]>([
-  ['NotAllowedError', 'cancelled'],
-  ['SecurityError', 'failed'],
-  ['AbortError', 'failed'],
-])('a passthrough error with a %s cause means %s', (causeName, failure) => {
-  // The explicit name keeps the error's own name from deciding.
-  const error = createWebAuthnError('ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY', causeName, 'Error');
-
-  expect(toPasskeyFailure(error)).toBe(failure);
-});
-
 test('a passthrough error without a cause means failed', () => {
   expect(toPasskeyFailure({ code: 'ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY' })).toBe('failed');
 });
@@ -162,7 +151,7 @@ test.each(ceremonies)(
     await expect(run()).resolves.toStrictEqual({
       _tag: 'Failed',
       failure: 'unsupported',
-      cause: undefined,
+      cause: expect.any(Error),
     });
     expect(startRegistration).not.toHaveBeenCalled();
     expect(startAuthentication).not.toHaveBeenCalled();

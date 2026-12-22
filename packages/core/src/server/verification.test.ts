@@ -1,4 +1,5 @@
 import { base64URLStringToBuffer, bufferToBase64URLString } from '@simplewebauthn/browser';
+import { decodeAttestationObject, isoBase64URL, isoCBOR } from '@simplewebauthn/server/helpers';
 import { expect, test } from 'vitest';
 
 import type { AuthenticationResponse, RegistrationResponse } from '@ionaru/passkeys/api';
@@ -6,9 +7,7 @@ import {
   challengeTimeToLiveMilliseconds,
   createAuthenticationOptions,
   createRegistrationOptions,
-  PasskeyCredentialIdTooLong,
   PasskeyError,
-  PasskeyVerificationFailed,
   userHandleFromUserId,
   verifyAuthentication,
   verifyRegistration,
@@ -470,7 +469,7 @@ test.each<{ readonly description: string; readonly overrides: SoftRegisterOverri
   const { response, expectedChallenge } = await register(overrides);
   const attempt = verifyRegistrationOf(response, expectedChallenge);
 
-  await expect(attempt).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+  await expect(attempt).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   await expect(attempt).rejects.toHaveProperty('cause', expect.anything());
 });
 
@@ -485,7 +484,7 @@ test('a registration with the client data of a sign-in fails with a cause', asyn
     expectedChallenge,
   );
 
-  await expect(attempt).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+  await expect(attempt).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   await expect(attempt).rejects.toHaveProperty('cause', expect.anything());
 });
 
@@ -497,15 +496,15 @@ test('Security: a registration whose id and rawId are not the attested credentia
     expectedChallenge,
   );
 
-  await expect(attempt).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+  await expect(attempt).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
 });
 
 test('a registration without user verification is refused by default', async () => {
   const { response, expectedChallenge } = await register({ flags: 0x41 });
 
-  await expect(verifyRegistrationOf(response, expectedChallenge)).rejects.toBeInstanceOf(
-    PasskeyVerificationFailed,
-  );
+  await expect(verifyRegistrationOf(response, expectedChallenge)).rejects.toMatchObject({
+    _tag: 'PasskeyVerificationFailed',
+  });
 });
 
 test('a registration without user verification is accepted when it is only preferred', async () => {
@@ -525,17 +524,17 @@ test('a credential ID of 1023 bytes is accepted', async () => {
 test('a credential ID of 1024 bytes is too long', async () => {
   const { response, expectedChallenge } = await register({ credentialIdLength: 1024 });
 
-  await expect(verifyRegistrationOf(response, expectedChallenge)).rejects.toBeInstanceOf(
-    PasskeyCredentialIdTooLong,
-  );
+  await expect(verifyRegistrationOf(response, expectedChallenge)).rejects.toMatchObject({
+    _tag: 'PasskeyCredentialIdTooLong',
+  });
 });
 
 test.each(nonResponses)('a registration response that is $description fails', async ({ value }) => {
   const { expectedChallenge } = await register();
 
-  await expect(verifyRegistrationOf(value, expectedChallenge)).rejects.toBeInstanceOf(
-    PasskeyVerificationFailed,
-  );
+  await expect(verifyRegistrationOf(value, expectedChallenge)).rejects.toMatchObject({
+    _tag: 'PasskeyVerificationFailed',
+  });
 });
 
 test('a registration response without its response member fails', async () => {
@@ -543,7 +542,7 @@ test('a registration response without its response member fails', async () => {
 
   await expect(
     verifyRegistrationOf(replaceMember(response, 'response', removed), expectedChallenge),
-  ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+  ).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
 });
 
 test.each(damagedCredentialIds)(
@@ -553,7 +552,7 @@ test.each(damagedCredentialIds)(
 
     await expect(
       verifyRegistrationOf(damageCredentialId(response, members, damage), expectedChallenge),
-    ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+    ).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   },
 );
 
@@ -568,9 +567,9 @@ test.each(
     response: replaceMember(response.response, field, damage(response.response[field])),
   };
 
-  await expect(verifyRegistrationOf(damaged, expectedChallenge)).rejects.toBeInstanceOf(
-    PasskeyVerificationFailed,
-  );
+  await expect(verifyRegistrationOf(damaged, expectedChallenge)).rejects.toMatchObject({
+    _tag: 'PasskeyVerificationFailed',
+  });
 });
 
 test('a registration response with client data of 4096 characters verifies', async () => {
@@ -591,7 +590,7 @@ test('a registration response with client data over 4096 characters fails', asyn
   const attempt = verifyRegistrationOf(withClientData(response, clientDataJSON), expectedChallenge);
 
   expect(clientDataJSON.length).toBeGreaterThan(4096);
-  await expect(attempt).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+  await expect(attempt).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
 });
 
 test('a registration response with an attestation object of 16384 characters verifies', async () => {
@@ -615,7 +614,7 @@ test('a registration response with an attestation object over 16384 characters f
   );
 
   expect(attestationObject).toHaveLength(16_388);
-  await expect(attempt).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+  await expect(attempt).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
 });
 
 test.each(unreadableClientData)(
@@ -625,9 +624,47 @@ test.each(unreadableClientData)(
 
     await expect(
       verifyRegistrationOf(withClientData(response, clientDataJSON), expectedChallenge),
-    ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+    ).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   },
 );
+
+const withAttestationObject = (response: RegistrationResponse, value: Map<string, unknown>) => ({
+  ...response,
+  response: {
+    ...response.response,
+    attestationObject: isoBase64URL.fromBuffer(isoCBOR.encode(value as never)),
+  },
+});
+
+test('an attestation that nobody asked for is not checked', async () => {
+  const { response, credential, expectedChallenge } = await register();
+  const { attestationObject } = response.response;
+  const authData = decodeAttestationObject(isoBase64URL.toBuffer(attestationObject)).get(
+    'authData',
+  );
+  // The library refuses an Apple attestation without certificates.
+  const attested = new Map<string, unknown>([
+    ['fmt', 'apple'],
+    ['attStmt', new Map()],
+    ['authData', authData],
+  ]);
+
+  const verified = await verifyRegistrationOf(
+    withAttestationObject(response, attested),
+    expectedChallenge,
+  );
+
+  expect(verified.credentialId).toBe(credential.id);
+});
+
+test('an attestation object without authenticator data fails', async () => {
+  const { response, expectedChallenge } = await register();
+  const empty = withAttestationObject(response, new Map([['fmt', 'none']]));
+
+  await expect(verifyRegistrationOf(empty, expectedChallenge)).rejects.toMatchObject({
+    _tag: 'PasskeyVerificationFailed',
+  });
+});
 
 test('unknown extra fields in a registration response do not matter', async () => {
   const { response, credential, expectedChallenge } = await register();
@@ -706,7 +743,7 @@ test.each([
 
     await expect(
       verifyAuthenticationOf(response, expectedChallenge, { ...passkey, counter: stored }),
-    ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+    ).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   },
 );
 
@@ -720,7 +757,7 @@ test.each<{ readonly description: string; readonly overrides: SoftAuthenticateOv
   const { response, expectedChallenge } = await signIn(authenticator, credential, overrides);
   const attempt = verifyAuthenticationOf(response, expectedChallenge, passkey);
 
-  await expect(attempt).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+  await expect(attempt).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   await expect(attempt).rejects.toHaveProperty('cause', expect.anything());
 });
 
@@ -735,7 +772,7 @@ test('Security: a sign-in signed by the key of another credential fails with a c
     target.passkey,
   );
 
-  await expect(attempt).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+  await expect(attempt).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   await expect(attempt).rejects.toHaveProperty('cause', expect.anything());
 });
 
@@ -745,9 +782,9 @@ test('Security: a sign-in with another user handle than the stored one is refuse
     userHandle: 'AAAA',
   });
 
-  await expect(verifyAuthenticationOf(response, expectedChallenge, passkey)).rejects.toBeInstanceOf(
-    PasskeyVerificationFailed,
-  );
+  await expect(verifyAuthenticationOf(response, expectedChallenge, passkey)).rejects.toMatchObject({
+    _tag: 'PasskeyVerificationFailed',
+  });
 });
 
 test.each([
@@ -801,16 +838,16 @@ test.each([
       ...passkey,
       userHandle: null,
     }),
-  ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+  ).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
 });
 
 test('a sign-in without user verification is refused by default', async () => {
   const { authenticator, credential, passkey } = await enroll();
   const { response, expectedChallenge } = await signIn(authenticator, credential, { flags: 0x01 });
 
-  await expect(verifyAuthenticationOf(response, expectedChallenge, passkey)).rejects.toBeInstanceOf(
-    PasskeyVerificationFailed,
-  );
+  await expect(verifyAuthenticationOf(response, expectedChallenge, passkey)).rejects.toMatchObject({
+    _tag: 'PasskeyVerificationFailed',
+  });
 });
 
 test('a sign-in without user verification is accepted when it is only preferred', async () => {
@@ -857,9 +894,9 @@ test.each(nonResponses)('a sign-in response that is $description fails', async (
   const { passkey } = await enroll();
   const { challenge } = await createAuthenticationOptions(baseConfig);
 
-  await expect(verifyAuthenticationOf(value, challenge, passkey)).rejects.toBeInstanceOf(
-    PasskeyVerificationFailed,
-  );
+  await expect(verifyAuthenticationOf(value, challenge, passkey)).rejects.toMatchObject({
+    _tag: 'PasskeyVerificationFailed',
+  });
 });
 
 test('a sign-in response without its response member fails', async () => {
@@ -872,7 +909,7 @@ test('a sign-in response without its response member fails', async () => {
       expectedChallenge,
       passkey,
     ),
-  ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+  ).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
 });
 
 test.each(damagedCredentialIds)(
@@ -887,7 +924,7 @@ test.each(damagedCredentialIds)(
         expectedChallenge,
         passkey,
       ),
-    ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+    ).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   },
 );
 
@@ -903,9 +940,9 @@ test.each(
     response: replaceMember(response.response, field, damage(response.response[field])),
   };
 
-  await expect(verifyAuthenticationOf(damaged, expectedChallenge, passkey)).rejects.toBeInstanceOf(
-    PasskeyVerificationFailed,
-  );
+  await expect(verifyAuthenticationOf(damaged, expectedChallenge, passkey)).rejects.toMatchObject({
+    _tag: 'PasskeyVerificationFailed',
+  });
 });
 
 test('a correctly signed sign-in with client data over 4096 characters fails', async () => {
@@ -915,9 +952,9 @@ test('a correctly signed sign-in with client data over 4096 characters fails', a
   const response = await authenticator.authenticate({ challenge }, credential);
 
   expect(response.response.clientDataJSON.length).toBeGreaterThan(4096);
-  await expect(verifyAuthenticationOf(response, challenge, passkey)).rejects.toBeInstanceOf(
-    PasskeyVerificationFailed,
-  );
+  await expect(verifyAuthenticationOf(response, challenge, passkey)).rejects.toMatchObject({
+    _tag: 'PasskeyVerificationFailed',
+  });
 });
 
 test('a sign-in response with a signature of 1024 characters verifies', async () => {
@@ -945,7 +982,7 @@ test('a sign-in response whose signature is over 1024 characters fails', async (
   );
 
   expect(signature).toHaveLength(1028);
-  await expect(attempt).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+  await expect(attempt).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
 });
 
 test('a correctly signed sign-in with authenticator data of 4096 characters verifies', async () => {
@@ -961,9 +998,9 @@ test('a correctly signed sign-in with authenticator data over 4096 characters fa
   const { response, expectedChallenge, passkey } = await signInWithLongAuthenticatorData(4100);
 
   expect(response.response.authenticatorData).toHaveLength(4100);
-  await expect(verifyAuthenticationOf(response, expectedChallenge, passkey)).rejects.toBeInstanceOf(
-    PasskeyVerificationFailed,
-  );
+  await expect(verifyAuthenticationOf(response, expectedChallenge, passkey)).rejects.toMatchObject({
+    _tag: 'PasskeyVerificationFailed',
+  });
 });
 
 test.each(unreadableClientData)(
@@ -973,9 +1010,9 @@ test.each(unreadableClientData)(
     const { response, expectedChallenge } = await signIn(authenticator, credential);
     const changed = { ...response, response: { ...response.response, clientDataJSON } };
 
-    await expect(
-      verifyAuthenticationOf(changed, expectedChallenge, passkey),
-    ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+    await expect(verifyAuthenticationOf(changed, expectedChallenge, passkey)).rejects.toMatchObject(
+      { _tag: 'PasskeyVerificationFailed' },
+    );
   },
 );
 
@@ -1050,7 +1087,7 @@ test.each(refusedFrames)(
 
     await expect(
       verifyRegistrationOf(response, expectedChallenge, relyingParty),
-    ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+    ).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   },
 );
 
@@ -1077,7 +1114,7 @@ test.each(refusedFrames)(
 
     await expect(
       verifyAuthenticationOf(response, expectedChallenge, passkey, relyingParty),
-    ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+    ).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   },
 );
 

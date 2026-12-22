@@ -6,13 +6,7 @@ import {
   createPasskeyCeremonies,
   createRegistrationOptions,
   PasskeyAlreadyRegistered,
-  PasskeyChallengeInvalid,
-  PasskeyChallengeNotOwned,
   PasskeyError,
-  PasskeyMissingCredentialId,
-  PasskeyNoneRegistered,
-  PasskeyUnknownCredential,
-  PasskeyVerificationFailed,
   userHandleFromUserId,
   verifyRegistration,
 } from '@ionaru/passkeys/server';
@@ -295,9 +289,9 @@ test('beginning a sign-in while no passkey exists is refused and saves nothing',
   const world = await createWorld();
   world.memory.passkeys.clear();
 
-  await expect(world.ceremonies.beginAuthentication()).rejects.toBeInstanceOf(
-    PasskeyNoneRegistered,
-  );
+  await expect(world.ceremonies.beginAuthentication()).rejects.toMatchObject({
+    _tag: 'PasskeyNoneRegistered',
+  });
   expect(world.spies.saveChallenge).not.toHaveBeenCalled();
 });
 
@@ -320,7 +314,9 @@ test.each(ceremonyNames)('a %s challenge can be finished only once', async (cere
   const attempt = await prepare(world, ceremony);
   await finish(world, ceremony, attempt);
 
-  await expect(finish(world, ceremony, attempt)).rejects.toBeInstanceOf(PasskeyChallengeInvalid);
+  await expect(finish(world, ceremony, attempt)).rejects.toMatchObject({
+    _tag: 'PasskeyChallengeInvalid',
+  });
 });
 
 test.each(ceremonyNames)('a failed %s verification uses the challenge up', async (ceremony) => {
@@ -329,12 +325,12 @@ test.each(ceremonyNames)('a failed %s verification uses the challenge up', async
   const wrong = await respond(world, ceremony, challenge, 'https://evil.example');
   const genuine = await respond(world, ceremony, challenge);
 
-  await expect(finish(world, ceremony, { challengeId, response: wrong })).rejects.toBeInstanceOf(
-    PasskeyVerificationFailed,
-  );
-  await expect(finish(world, ceremony, { challengeId, response: genuine })).rejects.toBeInstanceOf(
-    PasskeyChallengeInvalid,
-  );
+  await expect(finish(world, ceremony, { challengeId, response: wrong })).rejects.toMatchObject({
+    _tag: 'PasskeyVerificationFailed',
+  });
+  await expect(finish(world, ceremony, { challengeId, response: genuine })).rejects.toMatchObject({
+    _tag: 'PasskeyChallengeInvalid',
+  });
 });
 
 test.each<[Ceremony, Ceremony]>([
@@ -351,9 +347,9 @@ test.each<[Ceremony, Ceremony]>([
     const { challengeId, challenge } = await begin(world, issued);
     const response = await respond(world, finishing, challenge);
 
-    await expect(finish(world, finishing, { challengeId, response })).rejects.toBeInstanceOf(
-      PasskeyChallengeInvalid,
-    );
+    await expect(finish(world, finishing, { challengeId, response })).rejects.toMatchObject({
+      _tag: 'PasskeyChallengeInvalid',
+    });
     expect(await world.challenges.takeChallenge(challengeId)).toBeNull();
     expect(world.spies.createPasskey).not.toHaveBeenCalled();
     expect(world.spies.updateCounter).not.toHaveBeenCalled();
@@ -368,7 +364,7 @@ test.each(ceremonyNames)(
 
     await expect(
       finish(world, ceremony, { challengeId: 'unknown', response }),
-    ).rejects.toBeInstanceOf(PasskeyChallengeInvalid);
+    ).rejects.toMatchObject({ _tag: 'PasskeyChallengeInvalid' });
   },
 );
 
@@ -401,7 +397,7 @@ test.each(
 
     await expect(
       finish(world, ceremony, { challengeId: challengeId as string, response }),
-    ).rejects.toBeInstanceOf(PasskeyChallengeInvalid);
+    ).rejects.toMatchObject({ _tag: 'PasskeyChallengeInvalid' });
     expect(world.spies.takeChallenge).not.toHaveBeenCalled();
   },
 );
@@ -413,9 +409,9 @@ test.each(ceremonyNames)(
     const { response } = await prepare(world, ceremony);
     const challengeId = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
 
-    await expect(finish(world, ceremony, { challengeId, response })).rejects.toBeInstanceOf(
-      PasskeyChallengeInvalid,
-    );
+    await expect(finish(world, ceremony, { challengeId, response })).rejects.toMatchObject({
+      _tag: 'PasskeyChallengeInvalid',
+    });
     expect(world.spies.takeChallenge.mock.calls).toEqual([[challengeId]]);
   },
 );
@@ -427,7 +423,9 @@ test.each(ceremonyNames)('a %s challenge has expired after five minutes', async 
 
   vi.setSystemTime(startTime + fiveMinutes);
 
-  await expect(finish(world, ceremony, attempt)).rejects.toBeInstanceOf(PasskeyChallengeInvalid);
+  await expect(finish(world, ceremony, attempt)).rejects.toMatchObject({
+    _tag: 'PasskeyChallengeInvalid',
+  });
 });
 
 test.each(ceremonyNames)(
@@ -439,7 +437,9 @@ test.each(ceremonyNames)(
 
     vi.setSystemTime(startTime + fiveMinutes);
 
-    await expect(finish(world, ceremony, attempt)).rejects.toBeInstanceOf(PasskeyChallengeInvalid);
+    await expect(finish(world, ceremony, attempt)).rejects.toMatchObject({
+      _tag: 'PasskeyChallengeInvalid',
+    });
   },
 );
 
@@ -460,7 +460,9 @@ test.each(ceremonyNames)(
     });
     const attempt = await prepare(world, ceremony);
 
-    await expect(finish(world, ceremony, attempt)).rejects.toBeInstanceOf(PasskeyChallengeInvalid);
+    await expect(finish(world, ceremony, attempt)).rejects.toMatchObject({
+      _tag: 'PasskeyChallengeInvalid',
+    });
   },
 );
 
@@ -482,9 +484,9 @@ test.each(ceremonyNames)(
     const world = await createWorld();
     const attempt = await prepare(world, ceremony, appOrigin);
 
-    await expect(finish(world, ceremony, attempt)).rejects.toBeInstanceOf(
-      PasskeyVerificationFailed,
-    );
+    await expect(finish(world, ceremony, attempt)).rejects.toMatchObject({
+      _tag: 'PasskeyVerificationFailed',
+    });
   },
 );
 
@@ -496,7 +498,7 @@ test.each(ceremonyNames)(
 
     await expect(
       finish(world, ceremony, { ...attempt, expectedOrigin: appOrigin }),
-    ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+    ).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   },
 );
 
@@ -620,7 +622,7 @@ test('another signed-in user cannot finish adding a passkey', async () => {
 
   await expect(
     finish(world, 'add', { ...attempt, signedInUserId: otherUserId }),
-  ).rejects.toBeInstanceOf(PasskeyChallengeNotOwned);
+  ).rejects.toMatchObject({ _tag: 'PasskeyChallengeNotOwned' });
   expect(world.spies.createPasskey).not.toHaveBeenCalled();
 });
 
@@ -726,7 +728,7 @@ test('a counter update that matches nothing fails the sign-in with a cause', asy
 
   const error = await rejectionOf(finish(world, 'authenticate', attempt));
 
-  expect(error).toBeInstanceOf(PasskeyVerificationFailed);
+  expect(error).toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   expect((error as Error).cause).toBeDefined();
 });
 
@@ -745,7 +747,7 @@ test('a credential ID that moves to another account during a sign-in fails it an
 
   await expect(
     world.ceremonies.finishAuthentication({ challengeId, response }),
-  ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+  ).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
 
   expect([...world.memory.passkeys.values()]).toEqual([moved]);
 });
@@ -770,7 +772,7 @@ test('of two concurrent sign-ins with the same counter exactly one succeeds', as
     outcome.status === 'rejected' ? [outcome.reason as unknown] : [],
   );
   expect(refusals).toHaveLength(1);
-  expect(refusals[0]).toBeInstanceOf(PasskeyVerificationFailed);
+  expect(refusals[0]).toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   expect(world.memory.passkeys.get(world.credential.id)?.counter).toBe(1);
 });
 
@@ -807,7 +809,7 @@ test.each<[string, (genuine: object) => unknown]>([
 
   await expect(
     finish(world, 'authenticate', { challengeId, response: change(response) }),
-  ).rejects.toBeInstanceOf(PasskeyMissingCredentialId);
+  ).rejects.toMatchObject({ _tag: 'PasskeyMissingCredentialId' });
   expect(await world.challenges.takeChallenge(challengeId)).toBeNull();
 });
 
@@ -820,7 +822,7 @@ test.each([
 
   await expect(
     finish(world, 'authenticate', { challengeId, response: { ...response, id, rawId: id } }),
-  ).rejects.toBeInstanceOf(PasskeyUnknownCredential);
+  ).rejects.toMatchObject({ _tag: 'PasskeyUnknownCredential' });
   expect(world.spies.findPasskey).toHaveBeenCalledWith(id);
   expect(await world.challenges.takeChallenge(challengeId)).toBeNull();
 });
@@ -838,7 +840,7 @@ test.each([
 
     await expect(
       finish(world, 'authenticate', { challengeId, response: { ...response, id, rawId: id } }),
-    ).rejects.toBeInstanceOf(PasskeyUnknownCredential);
+    ).rejects.toMatchObject({ _tag: 'PasskeyUnknownCredential' });
     expect(world.spies.findPasskey).not.toHaveBeenCalled();
     expect(await world.challenges.takeChallenge(challengeId)).toBeNull();
   },
@@ -854,7 +856,7 @@ test.each([userId, otherUserId])(
 
     await expect(
       finish(world, 'authenticate', { challengeId, response: forged }),
-    ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+    ).rejects.toMatchObject({ _tag: 'PasskeyVerificationFailed' });
     expect(world.memory.passkeys.get(world.credential.id)?.counter).toBe(0);
     expect(world.memory.passkeys.get(other.credential.id)?.counter).toBe(0);
   },

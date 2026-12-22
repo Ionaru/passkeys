@@ -178,8 +178,8 @@ import {
   PasskeyConfig,
   passkeyRouterConfig,
 } from '@ionaru/effect-passkeys/server';
-import { Layer } from 'effect';
-import { HttpRouter } from 'effect/http';
+import { ByteSize, Layer } from 'effect';
+import { HttpRouter, HttpServerRequest } from 'effect/http';
 import { HttpApiBuilder } from 'effect/http-api';
 
 import { AccountsLive } from './accounts.ts';
@@ -203,6 +203,8 @@ const ApiLive = HttpApiBuilder.layer(Api).pipe(
     PasskeyChallenges.memory(),
     PasskeyStoreLive,
     PasskeyUnitOfWorkLive,
+    // Without this, Effect reads a body of any size.
+    Layer.succeed(HttpServerRequest.MaxBodySize)(ByteSize.kibibytes(64)),
   ]),
   Layer.provide([AccountsLive, SessionsLive]),
   Layer.provide(DatabaseLive),
@@ -327,8 +329,7 @@ database is a defect, so a 500.
 - **Give every group its own `PasskeyChallenges`** when one server has two passkey groups with different rules for signing
   up. A challenge does not know its group, so a sign-up that starts in one could finish in the other.
 - **Limit the request rate** of the endpoints that start a ceremony. Each start stores a challenge.
-- **Limit the size of a body.** Effect has no limit by default. 64 KB is enough for these endpoints: provide
-  `Layer.succeed(HttpServerRequest.MaxBodySize)(ByteSize.kibibytes(64))` next to the other services.
+- **Keep the body limit** of the example. Effect has none by default, and 64 KB is enough for these endpoints.
 - **Protect adding a passkey.** A new passkey gives lasting access to the account, so consider asking for a recent sign-in
   in your middleware or `recheckSession`.
 

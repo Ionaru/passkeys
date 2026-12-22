@@ -98,7 +98,8 @@ A middleware before `passkeyAuth` read the body. Make it skip the passkey paths.
 ## The client rejects, or resolves without data, after a successful ceremony
 
 The answer of your hook is not what the client reads. Answer with JSON: `{ userId }` from `onRegistered` and `{ user }`
-from `onAuthenticated`.
+from `onAuthenticated`. Or a redirect turned the `POST` into a `GET`, see
+[the order in your app](./configuration.md#the-order-in-your-app).
 
 ## A thrown `HttpError` answers 500
 

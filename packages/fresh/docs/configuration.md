@@ -23,6 +23,8 @@ app.fsRoutes(); // 3. your file routes
   `_middleware.ts` files, which arrive with `app.fsRoutes()`. Load the session with `app.use` before.
 - Add `passkeyAuth` **before** `app.fsRoutes()`.
 - No middleware before it may read the request body. The endpoints then answer 500.
+- Add Fresh's `trailingSlashes('always')` **after** `passkeyAuth`. Before it, every `POST` is redirected and arrives as a
+  `GET`, and `login()` resolves without a user.
 
 ## Required options
 
@@ -224,13 +226,18 @@ The client gets a fixed text. The reason goes to `onError`:
 
 ```ts
 onError: (error, request) => {
-  console.error(request.method, new URL(request.url).pathname, error);
+  // The cause can quote the client. This puts it on one line.
+  const detail =
+    error instanceof PasskeyError
+      ? `${error._tag}: ${describeErrorForLog(error.cause ?? error)}`
+      : error;
+  console.error(request.method, new URL(request.url).pathname, detail);
 },
 ```
 
 `error` is a `PasskeyError` for a refused ceremony, with `_tag`, `status` and sometimes `cause`. Anything else is what a
 store or hook threw. The message and the cause can describe your server or quote the client, so never send them to a
-client.
+client. `PasskeyError` and `describeErrorForLog` come from `@ionaru/fresh-passkeys/server`.
 
 It is not called for refused input, a missing session or an `HttpError`. It is not awaited, and its own failures are
 ignored.
@@ -244,8 +251,8 @@ passkeys: 401 PasskeyVerificationFailed: Unexpected response origin "https://app
 
 ### Errors thrown by your code
 
-A hook or store method may throw Fresh's `HttpError`. Fresh then answers it, as anywhere else in your app, and
-`app.onError` sees it. The browser client cannot read a text from Fresh's answer, so to show a message, return
+A hook or store method may throw Fresh's `HttpError`. Fresh then answers it. Only an `app.onError` that you added **before**
+`passkeyAuth` sees it: a later one does not, and neither does an `_error.tsx`, which arrives with `app.fsRoutes()`. The browser client cannot read a text from Fresh's answer, so to show a message, return
 `Response.json({ error: 'Your text' }, { status: 403 })` from the hook instead.
 
 `PasskeyAlreadyRegistered` answers 409, see [`onRegistered`](#onregistered). Any error other than these two becomes a

@@ -1,15 +1,15 @@
 import { passkeyErrorStatus } from '../api/errors.ts';
-import type { PasskeyErrorTag } from '../api/errors.ts';
 import { passkeyLimits } from '../api/limits.ts';
 import { resolvePaths } from '../shared/endpoints.ts';
 import type { PasskeyEndpointConfig, PasskeyErrorBody } from '../shared/endpoints.ts';
 import { createPasskeyCeremonies } from './ceremonies.ts';
 import type {
   AuthenticationResult,
+  FinishCeremonyInput,
   PasskeyCeremoniesOptions,
   VerifiedRegistration,
 } from './ceremonies.ts';
-import { describeErrorForLog, isPasskeyError } from './errors.ts';
+import { describeErrorForLog, isPasskeyError, passkeyErrorTexts } from './errors.ts';
 import { hasJsonMediaType, readJsonBody } from './json-body.ts';
 import { assertOrigins } from './relying-party.ts';
 import type { MaybePromise } from './store.ts';
@@ -77,7 +77,8 @@ export interface PasskeyRoutesOptions<HostContext>
    * Receives the error behind a failed ceremony, whose detail the client never sees: a `PasskeyError`, or whatever the
    * store or a hook threw. Not called for rejected input, a missing session or an error that `rethrow` accepts. Not
    * awaited, and its own failures are ignored. Defaults to `console.error` for server faults, and one `console.warn`
-   * line for a refused ceremony that has a cause or whose challenge belongs to another user.
+   * line for a refused ceremony that has a cause or whose challenge belongs to another user. The cause can quote the client,
+   * so log it with `describeErrorForLog`.
    */
   readonly onError?: (error: unknown, request: Request) => MaybePromise<void>;
   /** Whether to throw this error to the web framework instead of answering it, for errors the framework handles. */
@@ -91,27 +92,8 @@ export interface PasskeyRoute<HostContext> {
   readonly handle: (request: Request, context: HostContext) => Promise<Response>;
 }
 
-type FailureTexts = Readonly<Record<PasskeyErrorTag, string>>;
-
-/**
- * What a client reads for each failure. Fixed texts: an error's own message can describe the server, so it never goes
- * into a response.
- */
-const registrationFailureTexts: FailureTexts = {
-  PasskeyChallengeInvalid: 'Invalid challenge',
-  PasskeyChallengeNotOwned: 'Challenge does not belong to the signed-in user',
-  PasskeyMissingCredentialId: 'Missing credential id',
-  PasskeyCredentialIdTooLong: 'Credential ID too long',
-  PasskeyVerificationFailed: 'Registration verification failed',
-  PasskeyUnknownCredential: 'Unknown credential',
-  PasskeyNoneRegistered: 'No passkeys registered',
-  PasskeyAlreadyRegistered: 'Credential already registered',
-};
-
-const authenticationFailureTexts: FailureTexts = {
-  ...registrationFailureTexts,
-  PasskeyVerificationFailed: 'Auth verification failed',
-};
+const registrationFailedText = 'Registration verification failed';
+const authenticationFailedText = 'Auth verification failed';
 
 function answer(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
@@ -161,17 +143,15 @@ async function readFields(request: Request): Promise<Record<string, unknown>> {
   return isPlainObject(body.value) ? body.value : {};
 }
 
-interface FinishFields {
-  readonly challengeId: string;
-  readonly response: Record<string, unknown>;
-}
-
-/** On the wire the browser's response is called `credential`. */
-function readFinishFields(fields: Record<string, unknown>): FinishFields | null {
-  const { challengeId, credential } = fields;
-  return typeof challengeId === 'string' && challengeId !== '' && isPlainObject(credential)
-    ? { challengeId, response: credential }
-    : null;
+/** The input of a finish method. On the wire the browser's response is called `credential`. */
+function readFinishFields(
+  { challengeId, credential }: Record<string, unknown>,
+  required = 'challengeId and credential are required',
+): Pick<FinishCeremonyInput, 'challengeId' | 'response'> {
+  if (typeof challengeId !== 'string' || challengeId === '' || !isPlainObject(credential)) {
+    throw new RejectedInput(required);
+  }
+  return { challengeId, response: credential };
 }
 
 /**
@@ -192,16 +172,14 @@ export function createPasskeyRoutes<HostContext>(
         : options.expectedOrigin,
   });
 
-  const originFor = async (
-    request: Request,
-  ): Promise<{ readonly expectedOrigin?: string | readonly string[] }> => {
-    if (typeof options.expectedOrigin !== 'function') {
-      return {};
-    }
-    const origins = await options.expectedOrigin(request);
-    // The ceremonies read `undefined` as "not given" and would accept the placeholder above.
+  /** Checked here, because the ceremonies read `undefined` as "not given" and would accept the placeholder above. */
+  const originFor = async (request: Request): Promise<string | readonly string[]> => {
+    const origins =
+      typeof options.expectedOrigin === 'function'
+        ? await options.expectedOrigin(request)
+        : options.expectedOrigin;
     assertOrigins('expectedOrigin', origins);
-    return { expectedOrigin: origins };
+    return origins;
   };
 
   const report = async (error: unknown, request: Request): Promise<void> => {
@@ -216,7 +194,7 @@ export function createPasskeyRoutes<HostContext>(
   const route = (
     method: PasskeyRoute<HostContext>['method'],
     path: string,
-    texts: FailureTexts,
+    verificationFailedText: string,
     run: (request: Request, context: HostContext) => MaybePromise<Response>,
   ): PasskeyRoute<HostContext> => ({
     method,
@@ -233,8 +211,11 @@ export function createPasskeyRoutes<HostContext>(
         }
         void report(error, request);
         if (isPasskeyError(error)) {
-          const body: PasskeyErrorBody = { _tag: error._tag, error: texts[error._tag] };
-          return answer(body, passkeyErrorStatus[error._tag]);
+          const { _tag } = error;
+          // The fixed text, not the error's message: a PasskeyError of another copy of core can have any message.
+          const text =
+            _tag === 'PasskeyVerificationFailed' ? verificationFailedText : passkeyErrorTexts[_tag];
+          return answer({ _tag, error: text } satisfies PasskeyErrorBody, passkeyErrorStatus[_tag]);
         }
         return answer({ error: 'Internal server error' } satisfies PasskeyErrorBody, 500);
       }
@@ -266,7 +247,7 @@ export function createPasskeyRoutes<HostContext>(
   };
 
   return [
-    route('GET', paths.register, registrationFailureTexts, async (request, context) => {
+    route('GET', paths.register, registrationFailedText, async (request, context) => {
       const username = await readUsername(
         new URL(request.url).searchParams.get('username') ?? '',
         context,
@@ -274,16 +255,17 @@ export function createPasskeyRoutes<HostContext>(
       return answer(await ceremonies.beginRegistration({ userId: crypto.randomUUID(), username }));
     }),
 
-    route('POST', paths.register, registrationFailureTexts, async (request, context) => {
+    route('POST', paths.register, registrationFailedText, async (request, context) => {
       const fields = await readFields(request);
-      const finishFields = readFinishFields(fields);
-      if (!finishFields || typeof fields['username'] !== 'string') {
-        throw new RejectedInput('challengeId, username, and credential are required');
+      const required = 'challengeId, username, and credential are required';
+      const finishFields = readFinishFields(fields, required);
+      if (typeof fields['username'] !== 'string') {
+        throw new RejectedInput(required);
       }
       const username = await readUsername(fields['username'], context);
       const verified = await ceremonies.finishRegistration({
         ...finishFields,
-        ...(await originFor(request)),
+        expectedOrigin: await originFor(request),
       });
       if (verified.username !== username) {
         throw new RejectedInput('Username does not match registration');
@@ -291,36 +273,30 @@ export function createPasskeyRoutes<HostContext>(
       return await options.onRegistered(verified, context);
     }),
 
-    route('GET', paths.addPasskey, registrationFailureTexts, async (_request, context) =>
+    route('GET', paths.addPasskey, registrationFailedText, async (_request, context) =>
       answer(await ceremonies.beginAddPasskey(await requireSessionUserId(context))),
     ),
 
-    route('POST', paths.addPasskey, registrationFailureTexts, async (request, context) => {
+    route('POST', paths.addPasskey, registrationFailedText, async (request, context) => {
       const userId = await requireSessionUserId(context);
       const finishFields = readFinishFields(await readFields(request));
-      if (!finishFields) {
-        throw new RejectedInput('challengeId and credential are required');
-      }
       const { credentialId } = await ceremonies.finishAddPasskey({
         ...finishFields,
-        ...(await originFor(request)),
+        expectedOrigin: await originFor(request),
         userId,
       });
       return answer({ ok: true, credentialId }, 201);
     }),
 
-    route('GET', paths.authenticate, authenticationFailureTexts, async () =>
+    route('GET', paths.authenticate, authenticationFailedText, async () =>
       answer(await ceremonies.beginAuthentication()),
     ),
 
-    route('POST', paths.authenticate, authenticationFailureTexts, async (request, context) => {
+    route('POST', paths.authenticate, authenticationFailedText, async (request, context) => {
       const finishFields = readFinishFields(await readFields(request));
-      if (!finishFields) {
-        throw new RejectedInput('challengeId and credential are required');
-      }
       const result = await ceremonies.finishAuthentication({
         ...finishFields,
-        ...(await originFor(request)),
+        expectedOrigin: await originFor(request),
       });
       return await options.onAuthenticated(result.passkey.userId, context, result);
     }),

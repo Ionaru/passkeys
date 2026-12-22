@@ -20,37 +20,61 @@ import {
   RegistrationResponseSchema,
 } from './schemas.ts';
 
-type PathPrefix = `/${string}`;
-
-type NoErrors = readonly [];
-
-type Json<Candidate> = [Candidate] extends [never]
-  ? never
-  : Candidate extends Schema.Constraint
-    ? Schema.toCodecJson<Candidate>
-    : never;
-
-type JsonErrors<Errors extends ReadonlyArray<Schema.Top>> = Json<Errors[number]>;
-
-type AuthenticatePayloadFields = {
+const authenticatePayloadFields: {
   readonly challengeId: Schema.String;
   readonly response: typeof AuthenticationResponseSchema;
-};
+} = { challengeId: challengeIdSchema, response: AuthenticationResponseSchema };
 
-type RegisterPayloadFields = {
+const registerPayloadFields: {
   readonly challengeId: Schema.String;
   readonly response: typeof RegistrationResponseSchema;
-};
+} = { challengeId: challengeIdSchema, response: RegistrationResponseSchema };
 
-const authenticatePayloadFields: AuthenticatePayloadFields = {
-  challengeId: challengeIdSchema,
-  response: AuthenticationResponseSchema,
-};
+type RegisterFailure =
+  | typeof PasskeyChallengeInvalid
+  | typeof PasskeyVerificationFailed
+  | typeof PasskeyAlreadyRegistered;
 
-const registerPayloadFields: RegisterPayloadFields = {
-  challengeId: challengeIdSchema,
-  response: RegistrationResponseSchema,
-};
+type AuthenticateFailure =
+  | typeof PasskeyChallengeInvalid
+  | typeof PasskeyVerificationFailed
+  | typeof PasskeyUnknownCredential;
+
+/** What the host adds to the endpoints: a path prefix, and its own fields, answers and errors. */
+export interface PasskeyGroupOptions {
+  /** Put before every path, for example `/api/auth`. */
+  readonly prefix?: `/${string}`;
+  /** Fields of the `registerOptions` payload, such as the name of the new account. */
+  readonly registerBegin?: Schema.Struct.Fields;
+  /** Errors `registerOptions` can fail with. Give each one an `httpApiStatus`. */
+  readonly registerBeginErrors?: ReadonlyArray<Schema.Top>;
+  /** Fields added to the `register` payload. They cannot replace `challengeId` and `response`. */
+  readonly registerFinish?: Schema.Struct.Fields;
+  /** What `register` answers on success. */
+  readonly registerFinishSuccess: Schema.Top;
+  /** Errors `register` can fail with, next to the library's own. */
+  readonly registerFinishErrors?: ReadonlyArray<Schema.Top>;
+  /** What `authenticate` answers on success. */
+  readonly authenticateFinishSuccess: Schema.Top;
+  /** Errors `authenticate` can fail with, next to the library's own. */
+  readonly authenticateFinishErrors?: ReadonlyArray<Schema.Top>;
+}
+
+/** The fields in an option, or none when the host leaves it out. */
+type FieldsOf<Options, Key extends string> =
+  Options extends Readonly<Record<Key, infer Fields extends Schema.Struct.Fields>>
+    ? Fields
+    : Record<never, never>;
+
+/** The errors in an option, or none when the host leaves it out. */
+type ErrorsOf<Options, Key extends string> =
+  Options extends Readonly<Record<Key, infer Errors extends ReadonlyArray<Schema.Top>>>
+    ? Errors[number]
+    : never;
+
+type Json<Candidate extends Schema.Constraint> = [Candidate] extends [never]
+  ? never
+  : Schema.toCodecJson<Candidate>;
 
 // The endpoint types are written out, and mirror what Effect would infer. Its `error` option guards against stream
 // schemas with a conditional type that cannot resolve for a generic list of host errors (TS2769), so those endpoints are
@@ -59,10 +83,11 @@ type Endpoint<
   Identifier extends string,
   Method extends 'POST' | 'GET' | 'DELETE',
   Path extends string,
-  Params extends Schema.Top,
   Payload extends Schema.Top,
   Success extends Schema.Top,
   Failure extends Schema.Top,
+  SessionId = never,
+  Params extends Schema.Top = never,
 > = HttpApiEndpoint.HttpApiEndpoint<
   Identifier,
   Method,
@@ -71,234 +96,109 @@ type Endpoint<
   never,
   Payload,
   never,
-  Success,
-  Failure
->;
-
-/** `POST /register/options`: starts creating an account. */
-export type RegisterOptionsEndpoint<
-  Fields extends Schema.Struct.Fields,
-  Errors extends ReadonlyArray<Schema.Top>,
-> = Endpoint<
-  'registerOptions',
-  'POST',
-  '/register/options',
-  never,
-  Schema.toCodecJson<Schema.Struct<Fields>>,
-  Schema.toCodecJson<typeof RegistrationChallengeSchema>,
-  JsonErrors<Errors>
->;
-
-/** `POST /register`: finishes creating an account. */
-export type RegisterEndpoint<
-  Fields extends Schema.Struct.Fields,
-  Success extends Schema.Top,
-  Errors extends ReadonlyArray<Schema.Top>,
-> = Endpoint<
-  'register',
-  'POST',
-  '/register',
-  never,
-  Schema.toCodecJson<Schema.Struct<Fields & RegisterPayloadFields>>,
   Schema.toCodecJson<Success>,
-  Schema.toCodecJson<
-    | typeof PasskeyChallengeInvalid
-    | typeof PasskeyVerificationFailed
-    | typeof PasskeyAlreadyRegistered
-    | Errors[number]
-  >
->;
-
-/** `POST /authenticate/options`: starts a sign-in. */
-export type AuthenticateOptionsEndpoint = Endpoint<
-  'authenticateOptions',
-  'POST',
-  '/authenticate/options',
-  never,
-  never,
-  Schema.toCodecJson<typeof AuthenticationChallengeSchema>,
-  never
->;
-
-/** `POST /authenticate`: finishes a sign-in. */
-export type AuthenticateEndpoint<
-  Success extends Schema.Top,
-  Errors extends ReadonlyArray<Schema.Top>,
-> = Endpoint<
-  'authenticate',
-  'POST',
-  '/authenticate',
-  never,
-  Schema.toCodecJson<Schema.Struct<AuthenticatePayloadFields>>,
-  Schema.toCodecJson<Success>,
-  Schema.toCodecJson<
-    | typeof PasskeyChallengeInvalid
-    | typeof PasskeyVerificationFailed
-    | typeof PasskeyUnknownCredential
-    | Errors[number]
-  >
->;
-
-type ProtectedEndpoint<
-  Identifier extends string,
-  Method extends 'POST' | 'GET' | 'DELETE',
-  Path extends string,
-  Params extends Schema.Top,
-  Payload extends Schema.Top,
-  Success extends Schema.Top,
-  Failure extends Schema.Top,
-  SessionId extends HttpApiMiddleware.AnyId,
-> = HttpApiEndpoint.HttpApiEndpoint<
-  Identifier,
-  Method,
-  Path,
-  Params,
-  never,
-  Payload,
-  never,
-  Success,
-  Failure,
+  Json<Failure>,
   SessionId,
   HttpApiMiddleware.Requires<SessionId>
 >;
 
-type ProtectedEndpoints<SessionId extends HttpApiMiddleware.AnyId> = readonly [
-  ProtectedEndpoint<
-    'addOptions',
-    'POST',
-    '/passkeys/options',
-    never,
-    never,
-    Schema.toCodecJson<typeof RegistrationChallengeSchema>,
-    never,
-    SessionId
-  >,
-  ProtectedEndpoint<
-    'add',
-    'POST',
-    '/passkeys',
-    never,
-    Schema.toCodecJson<
-      Schema.Struct<{
-        readonly challengeId: Schema.String;
-        readonly response: typeof RegistrationResponseSchema;
-        readonly name: Schema.optionalKey<typeof PasskeyNameSchema>;
-      }>
-    >,
-    Schema.toCodecJson<typeof PasskeySchema>,
-    Schema.toCodecJson<
-      | typeof PasskeyChallengeInvalid
-      | typeof PasskeyVerificationFailed
-      | typeof PasskeyAlreadyRegistered
-    >,
-    SessionId
-  >,
-  ProtectedEndpoint<
-    'list',
-    'GET',
-    '/passkeys',
-    never,
-    never,
-    Schema.toCodecJson<Schema.$Array<typeof PasskeySchema>>,
-    never,
-    SessionId
-  >,
-  ProtectedEndpoint<
-    'remove',
-    'DELETE',
-    '/passkeys/:credentialId',
-    Schema.toCodecStringTree<Schema.Struct<{ credentialId: Schema.String }>>,
-    never,
-    Schema.toCodecJson<HttpApiSchema.NoContent>,
-    Schema.toCodecJson<typeof PasskeyUnknownCredential | typeof PasskeyLastCredential>,
-    SessionId
-  >,
-];
+type PasskeyEndpoints<SessionId, Options extends PasskeyGroupOptions> =
+  | Endpoint<
+      'registerOptions',
+      'POST',
+      '/register/options',
+      Schema.toCodecJson<Schema.Struct<FieldsOf<Options, 'registerBegin'>>>,
+      typeof RegistrationChallengeSchema,
+      ErrorsOf<Options, 'registerBeginErrors'>
+    >
+  | Endpoint<
+      'register',
+      'POST',
+      '/register',
+      Schema.toCodecJson<
+        Schema.Struct<FieldsOf<Options, 'registerFinish'> & typeof registerPayloadFields>
+      >,
+      Options['registerFinishSuccess'],
+      RegisterFailure | ErrorsOf<Options, 'registerFinishErrors'>
+    >
+  | Endpoint<
+      'authenticateOptions',
+      'POST',
+      '/authenticate/options',
+      never,
+      typeof AuthenticationChallengeSchema,
+      never
+    >
+  | Endpoint<
+      'authenticate',
+      'POST',
+      '/authenticate',
+      Schema.toCodecJson<Schema.Struct<typeof authenticatePayloadFields>>,
+      Options['authenticateFinishSuccess'],
+      AuthenticateFailure | ErrorsOf<Options, 'authenticateFinishErrors'>
+    >
+  | Endpoint<
+      'addOptions',
+      'POST',
+      '/passkeys/options',
+      never,
+      typeof RegistrationChallengeSchema,
+      never,
+      SessionId
+    >
+  | Endpoint<
+      'add',
+      'POST',
+      '/passkeys',
+      Schema.toCodecJson<
+        Schema.Struct<
+          typeof registerPayloadFields & {
+            readonly name: Schema.optionalKey<typeof PasskeyNameSchema>;
+          }
+        >
+      >,
+      typeof PasskeySchema,
+      RegisterFailure,
+      SessionId
+    >
+  | Endpoint<
+      'list',
+      'GET',
+      '/passkeys',
+      never,
+      Schema.$Array<typeof PasskeySchema>,
+      never,
+      SessionId
+    >
+  | Endpoint<
+      'remove',
+      'DELETE',
+      '/passkeys/:credentialId',
+      never,
+      HttpApiSchema.NoContent,
+      typeof PasskeyUnknownCredential | typeof PasskeyLastCredential,
+      SessionId,
+      Schema.toCodecStringTree<Schema.Struct<{ credentialId: Schema.String }>>
+    >;
 
-const protectedEndpoints = <SessionId extends HttpApiMiddleware.AnyId, SessionShape>(
-  session: Context.Key<SessionId, SessionShape>,
-): ProtectedEndpoints<SessionId> => {
-  const addOptions = HttpApiEndpoint.post('addOptions', '/passkeys/options', {
-    success: RegistrationChallengeSchema,
-  }).middleware(session);
-
-  const add = HttpApiEndpoint.post('add', '/passkeys', {
-    payload: Schema.Struct({
-      ...registerPayloadFields,
-      name: Schema.optionalKey(PasskeyNameSchema),
-    }),
-    success: PasskeySchema.pipe(HttpApiSchema.status(201)),
-    error: [PasskeyChallengeInvalid, PasskeyVerificationFailed, PasskeyAlreadyRegistered],
-  }).middleware(session);
-
-  const list = HttpApiEndpoint.get('list', '/passkeys', {
-    success: Schema.Array(PasskeySchema),
-  }).middleware(session);
-
-  const remove = HttpApiEndpoint.delete('remove', '/passkeys/:credentialId', {
-    params: { credentialId: credentialIdSchema },
-    error: [PasskeyUnknownCredential, PasskeyLastCredential],
-  }).middleware(session);
-
-  return [addOptions, add, list, remove] as const;
-};
-
-type PrefixedEndpoints<Endpoints, Prefix extends PathPrefix | undefined> = Prefix extends PathPrefix
+type PrefixedEndpoints<Endpoints, Prefix> = Prefix extends `/${string}`
   ? HttpApiEndpoint.AddPrefix<Endpoints, Prefix>
   : Endpoints;
-
-/** What the host adds to the endpoints: a path prefix, and its own fields, answers and errors. */
-export interface PasskeyGroupOptions<
-  Prefix extends PathPrefix | undefined,
-  RegisterBeginFields extends Schema.Struct.Fields,
-  RegisterBeginErrors extends ReadonlyArray<Schema.Top>,
-  RegisterFinishFields extends Schema.Struct.Fields,
-  RegisterFinishSuccess extends Schema.Top,
-  RegisterFinishErrors extends ReadonlyArray<Schema.Top>,
-  AuthenticateFinishSuccess extends Schema.Top,
-  AuthenticateFinishErrors extends ReadonlyArray<Schema.Top>,
-> {
-  /** Put before every path, for example `/api/auth`. */
-  readonly prefix?: Prefix;
-  /** Fields of the `registerOptions` payload, such as the name of the new account. */
-  readonly registerBegin?: RegisterBeginFields;
-  /** Errors `registerOptions` can fail with. Give each one an `httpApiStatus`. */
-  readonly registerBeginErrors?: RegisterBeginErrors;
-  /** Fields added to the `register` payload. They cannot replace `challengeId` and `response`. */
-  readonly registerFinish?: RegisterFinishFields;
-  /** What `register` answers on success. */
-  readonly registerFinishSuccess: RegisterFinishSuccess;
-  /** Errors `register` can fail with, next to the library's own. */
-  readonly registerFinishErrors?: RegisterFinishErrors;
-  /** What `authenticate` answers on success. */
-  readonly authenticateFinishSuccess: AuthenticateFinishSuccess;
-  /** Errors `authenticate` can fail with, next to the library's own. */
-  readonly authenticateFinishErrors?: AuthenticateFinishErrors;
-}
 
 /** What `makePasskeyGroup` returns. The library names the endpoints, the host names the group. */
 export type PasskeyGroup<
   Identifier extends string,
   SessionId extends HttpApiMiddleware.AnyId,
-  Prefix extends PathPrefix | undefined,
-  RegisterBeginFields extends Schema.Struct.Fields,
-  RegisterBeginErrors extends ReadonlyArray<Schema.Top>,
-  RegisterFinishFields extends Schema.Struct.Fields,
-  RegisterFinishSuccess extends Schema.Top,
-  RegisterFinishErrors extends ReadonlyArray<Schema.Top>,
-  AuthenticateFinishSuccess extends Schema.Top,
-  AuthenticateFinishErrors extends ReadonlyArray<Schema.Top>,
+  Options extends PasskeyGroupOptions,
 > = HttpApiGroup.HttpApiGroup<
   Identifier,
-  PrefixedEndpoints<
-    | RegisterOptionsEndpoint<RegisterBeginFields, RegisterBeginErrors>
-    | RegisterEndpoint<RegisterFinishFields, RegisterFinishSuccess, RegisterFinishErrors>
-    | AuthenticateOptionsEndpoint
-    | AuthenticateEndpoint<AuthenticateFinishSuccess, AuthenticateFinishErrors>
-    | ProtectedEndpoints<SessionId>[number],
-    Prefix
-  >
+  PrefixedEndpoints<PasskeyEndpoints<SessionId, Options>, Options['prefix']>
 >;
+
+/** Refuses a key that does not exist, such as a misspelled one: a type parameter accepts those. */
+export type OnlyKnownKeys<Given, Known> = {
+  readonly [Key in Exclude<keyof Given, keyof Known>]: never;
+};
 
 /**
  * Builds the passkey endpoints as an `HttpApiGroup`. `registerOptions`, `register`, `authenticateOptions` and
@@ -309,78 +209,61 @@ export const makePasskeyGroup = <
   const Identifier extends string,
   SessionId extends HttpApiMiddleware.AnyId,
   SessionShape,
-  const Prefix extends PathPrefix | undefined = undefined,
-  RegisterBeginFields extends Schema.Struct.Fields = Record<never, never>,
-  const RegisterBeginErrors extends ReadonlyArray<Schema.Top> = NoErrors,
-  RegisterFinishFields extends Schema.Struct.Fields = Record<never, never>,
-  RegisterFinishSuccess extends Schema.Top = typeof Schema.Void,
-  const RegisterFinishErrors extends ReadonlyArray<Schema.Top> = NoErrors,
-  AuthenticateFinishSuccess extends Schema.Top = typeof Schema.Void,
-  const AuthenticateFinishErrors extends ReadonlyArray<Schema.Top> = NoErrors,
+  const Options extends PasskeyGroupOptions,
 >(
   identifier: Identifier,
   session: Context.Key<SessionId, SessionShape>,
-  options: PasskeyGroupOptions<
-    Prefix,
-    RegisterBeginFields,
-    RegisterBeginErrors,
-    RegisterFinishFields,
-    RegisterFinishSuccess,
-    RegisterFinishErrors,
-    AuthenticateFinishSuccess,
-    AuthenticateFinishErrors
-  >,
-): PasskeyGroup<
-  Identifier,
-  SessionId,
-  Prefix,
-  RegisterBeginFields,
-  RegisterBeginErrors,
-  RegisterFinishFields,
-  RegisterFinishSuccess,
-  RegisterFinishErrors,
-  AuthenticateFinishSuccess,
-  AuthenticateFinishErrors
-> => {
-  const registerOptions = HttpApiEndpoint.post('registerOptions', '/register/options', {
-    payload: Schema.Struct(options.registerBegin ?? {}),
-    success: RegistrationChallengeSchema,
-    error: (options.registerBeginErrors ?? []) as never,
-  });
-
-  const register = HttpApiEndpoint.post('register', '/register', {
-    payload: Schema.Struct({ ...options.registerFinish, ...registerPayloadFields }),
-    success: options.registerFinishSuccess,
-    error: [
-      PasskeyChallengeInvalid,
-      PasskeyVerificationFailed,
-      PasskeyAlreadyRegistered,
-      ...(options.registerFinishErrors ?? []),
-    ] as never,
-  });
-
-  const authenticateOptions = HttpApiEndpoint.post('authenticateOptions', '/authenticate/options', {
-    success: AuthenticationChallengeSchema,
-  });
-
-  const authenticate = HttpApiEndpoint.post('authenticate', '/authenticate', {
-    payload: Schema.Struct(authenticatePayloadFields),
-    success: options.authenticateFinishSuccess,
-    error: [
-      PasskeyChallengeInvalid,
-      PasskeyVerificationFailed,
-      PasskeyUnknownCredential,
-      ...(options.authenticateFinishErrors ?? []),
-    ] as never,
-  });
-
+  options: Options & OnlyKnownKeys<Options, PasskeyGroupOptions>,
+): PasskeyGroup<Identifier, SessionId, Options> => {
+  const settings: PasskeyGroupOptions = options;
   const group = HttpApiGroup.make(identifier).add(
-    registerOptions,
-    register,
-    authenticateOptions,
-    authenticate,
-    ...protectedEndpoints(session),
+    HttpApiEndpoint.post('registerOptions', '/register/options', {
+      payload: Schema.Struct(settings.registerBegin ?? {}),
+      success: RegistrationChallengeSchema,
+      error: (settings.registerBeginErrors ?? []) as never,
+    }),
+    HttpApiEndpoint.post('register', '/register', {
+      payload: Schema.Struct({ ...settings.registerFinish, ...registerPayloadFields }),
+      success: settings.registerFinishSuccess,
+      error: [
+        PasskeyChallengeInvalid,
+        PasskeyVerificationFailed,
+        PasskeyAlreadyRegistered,
+        ...(settings.registerFinishErrors ?? []),
+      ] as never,
+    }),
+    HttpApiEndpoint.post('authenticateOptions', '/authenticate/options', {
+      success: AuthenticationChallengeSchema,
+    }),
+    HttpApiEndpoint.post('authenticate', '/authenticate', {
+      payload: Schema.Struct(authenticatePayloadFields),
+      success: settings.authenticateFinishSuccess,
+      error: [
+        PasskeyChallengeInvalid,
+        PasskeyVerificationFailed,
+        PasskeyUnknownCredential,
+        ...(settings.authenticateFinishErrors ?? []),
+      ] as never,
+    }),
+    HttpApiEndpoint.post('addOptions', '/passkeys/options', {
+      success: RegistrationChallengeSchema,
+    }).middleware(session),
+    HttpApiEndpoint.post('add', '/passkeys', {
+      payload: Schema.Struct({
+        ...registerPayloadFields,
+        name: Schema.optionalKey(PasskeyNameSchema),
+      }),
+      success: PasskeySchema.pipe(HttpApiSchema.status(201)),
+      error: [PasskeyChallengeInvalid, PasskeyVerificationFailed, PasskeyAlreadyRegistered],
+    }).middleware(session),
+    HttpApiEndpoint.get('list', '/passkeys', {
+      success: Schema.Array(PasskeySchema),
+    }).middleware(session),
+    HttpApiEndpoint.delete('remove', '/passkeys/:credentialId', {
+      params: { credentialId: credentialIdSchema },
+      error: [PasskeyUnknownCredential, PasskeyLastCredential],
+    }).middleware(session),
   );
 
-  return (options.prefix === undefined ? group : group.prefix(options.prefix)) as never;
+  return (settings.prefix === undefined ? group : group.prefix(settings.prefix)) as never;
 };

@@ -1,10 +1,12 @@
 import type { SoftAuthenticator } from '@ionaru/passkeys/testing';
-import type { Effect } from 'effect';
+import { type Effect, Schema } from 'effect';
 import type { HttpApiClient, HttpApiEndpoint, HttpApiGroup } from 'effect/http-api';
 import { expectTypeOf, test } from 'vitest';
 
 import type { createPasskey, usePasskey } from '../client/mod.ts';
+import { SampleSession } from '../test-support/sample-api.ts';
 import type { SampleApi, SamplePasskeys } from '../test-support/sample-api.ts';
+import { makePasskeyGroup } from './group.ts';
 import type {
   AuthenticationChallenge,
   AuthenticationResponse,
@@ -83,4 +85,14 @@ test('the output of the software authenticator is assignable to the response typ
   expectTypeOf<
     Awaited<ReturnType<SoftAuthenticator['authenticate']>>
   >().toExtend<AuthenticationResponse>();
+});
+
+// oxlint-disable-next-line vitest/expect-expect -- the @ts-expect-error line is the assertion
+test('a misspelled option does not compile', () => {
+  makePasskeyGroup('passkeys', SampleSession, {
+    registerFinishSuccess: Schema.Void,
+    authenticateFinishSuccess: Schema.Void,
+    // @ts-expect-error the option is called registerBeginErrors
+    registerBeginError: [],
+  });
 });

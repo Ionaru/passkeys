@@ -38,7 +38,7 @@ with `deno publish`: `packages/core` (`@ionaru/passkeys`), `packages/effect` (`@
 - `core/src/shared/` holds internal code that both `./client` and `./server` use. It is no entry point.
 - `core`'s server has two layers: `verification.ts` and `checkChallenge` know no storage or clock (the Effect adapter
   builds on those), and `ceremonies.ts` and `routes.ts` add storage and HTTP.
-- An error's own message never reaches a client. `routes.ts` has the fixed text for every tag.
+- An error's own message never reaches a client. `errors.ts` has the fixed text for every tag.
 - `fresh` only mounts core's routes on a Fresh app and re-exports what a host needs. Behaviour belongs in core. Its
   `./client` may only re-export `@ionaru/passkeys/client` (lint).
 - `qwik` does the same for Qwik Router v2 (`@qwik.dev/*`, not Qwik 1), as an `onRequest` handler for a plugin file. It has no

@@ -365,3 +365,18 @@ test('the group of the API is accepted when the whole API has a prefix or middle
   expectTypeOf<Layer.Services<typeof prefixedLayer>>().toEqualTypeOf<Base>();
   expectTypeOf<Layer.Services<typeof middlewareLayer>>().toEqualTypeOf<Base | ProvideInformation>();
 });
+
+// oxlint-disable-next-line vitest/expect-expect -- the @ts-expect-error line is the assertion
+test('a misspelled hook does not compile', () => {
+  makePasskeyHandlers(SampleApi, SamplePasskeys, {
+    hooks: {
+      onRegisterBegin,
+      onRegistered,
+      onAuthenticated,
+      // @ts-expect-error the hook is called onRemoved
+      onRemovd: () => Effect.void,
+    },
+    currentUserId,
+    recheckSession,
+  });
+});

@@ -49,14 +49,14 @@ export class SampleGone extends SampleGoneBase {}
 type SamplePasskeysGroup = PasskeyGroup<
   'passkeys',
   SampleSession,
-  '/v1/auth',
-  { readonly username: Schema.String },
-  readonly [typeof SampleGone],
-  { readonly newsletter: Schema.Boolean },
-  Schema.Struct<{ readonly userId: Schema.String }>,
-  readonly [],
-  Schema.Struct<{ readonly userId: Schema.String }>,
-  readonly []
+  {
+    readonly prefix: '/v1/auth';
+    readonly registerBegin: { readonly username: Schema.String };
+    readonly registerBeginErrors: readonly [typeof SampleGone];
+    readonly registerFinish: { readonly newsletter: Schema.Boolean };
+    readonly registerFinishSuccess: Schema.Struct<{ readonly userId: Schema.String }>;
+    readonly authenticateFinishSuccess: Schema.Struct<{ readonly userId: Schema.String }>;
+  }
 >;
 
 export const SamplePasskeys: SamplePasskeysGroup = makePasskeyGroup('passkeys', SampleSession, {

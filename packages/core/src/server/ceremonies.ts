@@ -1,13 +1,7 @@
 import type { AuthenticationOptions, PasskeyChallenge, RegistrationOptions } from '../api/types.ts';
 import { ChallengePurpose, checkChallenge, isChallengeId } from './challenges.ts';
 import type { ChallengeEntry, ChallengeStore } from './challenges.ts';
-import {
-  PasskeyAlreadyRegistered,
-  PasskeyChallengeInvalid,
-  PasskeyNoneRegistered,
-  PasskeyUnknownCredential,
-  PasskeyVerificationFailed,
-} from './errors.ts';
+import { PasskeyAlreadyRegistered, PasskeyError } from './errors.ts';
 import { assertOrigins, assertRelyingPartyConfig } from './relying-party.ts';
 import type { RelyingPartyConfig } from './relying-party.ts';
 import { readCredentialId } from './response.ts';
@@ -116,7 +110,7 @@ export function createPasskeyCeremonies(options: PasskeyCeremoniesOptions): Pass
   /** The store deletes what it finds, so it only sees IDs that `saveChallenge` can have given it. */
   const takeChallenge = async (challengeId: unknown): Promise<ChallengeEntry | null> => {
     if (!isChallengeId(challengeId)) {
-      throw new PasskeyChallengeInvalid();
+      throw new PasskeyError('PasskeyChallengeInvalid');
     }
     return await challenges.takeChallenge(challengeId);
   };
@@ -214,7 +208,7 @@ export function createPasskeyCeremonies(options: PasskeyCeremoniesOptions): Pass
 
     beginAuthentication: async () => {
       if (store.hasAnyPasskeys && !(await store.hasAnyPasskeys())) {
-        throw new PasskeyNoneRegistered();
+        throw new PasskeyError('PasskeyNoneRegistered');
       }
       return await saveChallenge(await createAuthenticationOptions(options), (issued) => ({
         ...issued,
@@ -231,7 +225,7 @@ export function createPasskeyCeremonies(options: PasskeyCeremoniesOptions): Pass
       );
       const stored = await store.findPasskey(readCredentialId(input.response));
       if (!stored) {
-        throw new PasskeyUnknownCredential();
+        throw new PasskeyError('PasskeyUnknownCredential');
       }
       const { newCounter, userVerified, backedUp } = await verifyAuthentication(config, {
         response: input.response,
@@ -250,7 +244,7 @@ export function createPasskeyCeremonies(options: PasskeyCeremoniesOptions): Pass
         );
       }
       if (!updated) {
-        throw new PasskeyVerificationFailed({
+        throw new PasskeyError('PasskeyVerificationFailed', {
           cause: new Error('Another sign-in changed the counter, or the passkey was removed'),
         });
       }

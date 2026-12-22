@@ -1,15 +1,6 @@
 import { expect, onTestFinished, test, vi } from 'vitest';
 
-import {
-  PasskeyAlreadyRegistered,
-  PasskeyChallengeInvalid,
-  PasskeyChallengeNotOwned,
-  PasskeyCredentialIdTooLong,
-  PasskeyMissingCredentialId,
-  PasskeyNoneRegistered,
-  PasskeyUnknownCredential,
-  PasskeyVerificationFailed,
-} from '@ionaru/passkeys/server';
+import { PasskeyAlreadyRegistered, PasskeyError } from '@ionaru/passkeys/server';
 
 import {
   addPasskeyPath,
@@ -139,38 +130,36 @@ test.each(nonErrorCases)(
 );
 
 const passkeyErrors = [
-  { ErrorClass: PasskeyChallengeInvalid, status: 400, error: 'Invalid challenge' },
+  { tag: 'PasskeyChallengeInvalid' as const, status: 400, error: 'Invalid challenge' },
   {
-    ErrorClass: PasskeyChallengeNotOwned,
+    tag: 'PasskeyChallengeNotOwned' as const,
     status: 401,
     error: 'Challenge does not belong to the signed-in user',
   },
-  { ErrorClass: PasskeyMissingCredentialId, status: 401, error: 'Missing credential id' },
-  { ErrorClass: PasskeyCredentialIdTooLong, status: 401, error: 'Credential ID too long' },
-  { ErrorClass: PasskeyVerificationFailed, status: 401, error: 'Auth verification failed' },
-  { ErrorClass: PasskeyUnknownCredential, status: 404, error: 'Unknown credential' },
-  { ErrorClass: PasskeyNoneRegistered, status: 404, error: 'No passkeys registered' },
-  { ErrorClass: PasskeyAlreadyRegistered, status: 409, error: 'Credential already registered' },
+  { tag: 'PasskeyMissingCredentialId' as const, status: 401, error: 'Missing credential id' },
+  { tag: 'PasskeyCredentialIdTooLong' as const, status: 401, error: 'Credential ID too long' },
+  { tag: 'PasskeyVerificationFailed' as const, status: 401, error: 'Auth verification failed' },
+  { tag: 'PasskeyUnknownCredential' as const, status: 404, error: 'Unknown credential' },
+  { tag: 'PasskeyNoneRegistered' as const, status: 404, error: 'No passkeys registered' },
+  { tag: 'PasskeyAlreadyRegistered' as const, status: 409, error: 'Credential already registered' },
 ];
 
 test.each(passkeyErrors)(
-  '$ErrorClass.name thrown by a hook gets its fixed text and nothing of its cause',
-  async ({ ErrorClass, status, error }) => {
+  '$tag thrown by a hook gets its fixed text and nothing of its cause',
+  async ({ tag, status, error }) => {
     const client = createRouteClient();
     const prepared = await client.prepareAuthentication();
     const cause = new Error(secret);
-    const failure = new ErrorClass({ cause });
+    const failure = new PasskeyError(tag, { cause });
     failure.message = secret;
     client.faults.set('onAuthenticated', failure);
 
     const response = await client.finish(prepared);
 
     await expectNoSecret(response);
-    expect(await readReply(response)).toEqual(
-      libraryReply(status, { _tag: ErrorClass.name, error }),
-    );
+    expect(await readReply(response)).toEqual(libraryReply(status, { _tag: tag, error }));
     expect(client.reports).toHaveLength(1);
-    expect(client.reports[0]?.error).toBeInstanceOf(ErrorClass);
+    expect(client.reports[0]?.error).toBeInstanceOf(PasskeyError);
     expect(client.reports[0]?.error).toHaveProperty('cause', cause);
   },
 );
@@ -190,7 +179,10 @@ test.each(verificationTexts)(
   async ({ endpoint, point, error }) => {
     const client = createRouteClient();
     const { request, sessionUserId } = await arrange(client, endpoint);
-    client.faults.set(point, new PasskeyVerificationFailed({ cause: new Error(secret) }));
+    client.faults.set(
+      point,
+      new PasskeyError('PasskeyVerificationFailed', { cause: new Error(secret) }),
+    );
 
     const response = await client.send(request, sessionUserId);
 
@@ -209,7 +201,7 @@ test('a verification failure of the library is reported with its cause and the r
   await client.send(request);
 
   expect(client.reports).toHaveLength(1);
-  expect(client.reports[0]?.error).toBeInstanceOf(PasskeyVerificationFailed);
+  expect(client.reports[0]?.error).toMatchObject({ _tag: 'PasskeyVerificationFailed' });
   expect(client.reports[0]?.error).toHaveProperty('cause', expect.any(Error));
   expect(client.reports[0]?.request).toBe(request);
 });
@@ -437,14 +429,12 @@ test('the default reporter warns about a challenge of another user without a cau
   expect(error).not.toHaveBeenCalled();
 });
 
-const quietErrors = passkeyErrors.filter(
-  ({ ErrorClass }) => ErrorClass !== PasskeyChallengeNotOwned,
-);
+const quietErrors = passkeyErrors.filter(({ tag }) => tag !== 'PasskeyChallengeNotOwned');
 
 test.each(quietErrors)(
-  'the default reporter logs nothing for $ErrorClass.name without a cause',
-  async ({ ErrorClass }) => {
-    const { error, warn } = await failWithDefaultReporter(new ErrorClass());
+  'the default reporter logs nothing for $tag without a cause',
+  async ({ tag }) => {
+    const { error, warn } = await failWithDefaultReporter(new PasskeyError(tag));
 
     expect(warn).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();

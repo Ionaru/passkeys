@@ -11,8 +11,8 @@ export type PasskeyConfig<State> = Omit<PasskeyRoutesOptions<State>, 'rethrow'>;
 
 /**
  * Adds the passkey endpoints to a Fresh app. Call it after the middleware that loads the session and before
- * `app.fsRoutes()`. A Fresh `HttpError` that a hook throws goes to Fresh, which answers it as anywhere else. Throws a
- * `TypeError` when a setting can never work.
+ * `app.fsRoutes()`. A Fresh `HttpError` that a hook throws goes to Fresh, and to an `app.onError` that was added before
+ * this call. Throws a `TypeError` when a setting can never work.
  */
 export function passkeyAuth<State>(app: App<State>, config: PasskeyConfig<State>): App<State> {
   const routes = createPasskeyRoutes<State>({

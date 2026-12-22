@@ -3,12 +3,7 @@
 
 import { passkeyLimits } from '../api/limits.ts';
 import type { AuthenticationResponse, RegistrationResponse } from '../api/types.ts';
-import {
-  PasskeyCredentialIdTooLong,
-  PasskeyMissingCredentialId,
-  PasskeyUnknownCredential,
-  PasskeyVerificationFailed,
-} from './errors.ts';
+import { PasskeyError } from './errors.ts';
 
 const base64UrlPattern = /^[A-Za-z0-9_-]+$/;
 
@@ -46,8 +41,8 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function invalidField(field: string): PasskeyVerificationFailed {
-  return new PasskeyVerificationFailed({
+function invalidField(field: string): PasskeyError {
+  return new PasskeyError('PasskeyVerificationFailed', {
     cause: new TypeError(`The response has no valid ${field}`),
   });
 }
@@ -91,10 +86,10 @@ function readEnvelope(response: unknown): {
 export function readCredentialId(response: unknown): string {
   const id = isObject(response) ? response['id'] : undefined;
   if (typeof id !== 'string' || id === '') {
-    throw new PasskeyMissingCredentialId();
+    throw new PasskeyError('PasskeyMissingCredentialId');
   }
   if (!isBase64Url(id, credentialIdCharacters)) {
-    throw new PasskeyUnknownCredential();
+    throw new PasskeyError('PasskeyUnknownCredential');
   }
   return id;
 }
@@ -103,7 +98,7 @@ export function readRegistrationResponse(response: unknown): RegistrationRespons
   if (isObject(response)) {
     const id = response['id'];
     if (typeof id === 'string' && id.length > credentialIdCharacters) {
-      throw new PasskeyCredentialIdTooLong();
+      throw new PasskeyError('PasskeyCredentialIdTooLong');
     }
   }
   const { envelope, inner } = readEnvelope(response);

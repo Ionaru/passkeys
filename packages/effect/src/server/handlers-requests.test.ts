@@ -232,7 +232,7 @@ const withWebAppEffect = <Failure>(
   Effect.promise(() => withWebApp({}, (app) => Effect.runPromise(use(app))));
 
 describe('the generated HttpApiClient', () => {
-  it.effect('registers an account and signs it in', () =>
+  it.effect('registers an account and signs it in, with the keys a browser leaves undefined', () =>
     withWebAppEffect((app) =>
       withClient(app, (client) =>
         Effect.gen(function* () {
@@ -242,7 +242,10 @@ describe('the generated HttpApiClient', () => {
             payload: {
               newsletter: true,
               challengeId: signUp.challengeId,
-              response: created.response,
+              response: {
+                ...created.response,
+                response: { ...created.response.response, transports: undefined },
+              },
             },
           });
           assert.deepStrictEqual(account, { userId: 'user-1' });
@@ -252,7 +255,10 @@ describe('the generated HttpApiClient', () => {
             app.authenticator.authenticate(signIn.options, created.credential),
           );
           const signedIn = yield* client.passkeys.authenticate({
-            payload: { challengeId: signIn.challengeId, response },
+            payload: {
+              challengeId: signIn.challengeId,
+              response: { ...response, response: { ...response.response, userHandle: undefined } },
+            },
           });
           assert.deepStrictEqual(signedIn, { userId: 'user-1' });
         }),

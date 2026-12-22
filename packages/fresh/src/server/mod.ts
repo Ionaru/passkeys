@@ -7,6 +7,7 @@
 
 export {
   createMemoryChallengeStore,
+  describeErrorForLog,
   PasskeyAlreadyRegistered,
   PasskeyError,
 } from '@ionaru/passkeys/server';

@@ -378,15 +378,11 @@ describe('removePasskey', () => {
     const removed: { readonly userId: string; readonly credentialId: string }[] = [];
 
     return Effect.gen(function* () {
-      yield* removePasskey(
-        'user-1',
-        'a',
-        (passkey) =>
-          Effect.suspend(() => {
-            removed.push(passkey);
-            return note('onRemoved');
-          }),
-        note('recheck'),
+      yield* removePasskey('user-1', 'a', note('recheck'), (passkey) =>
+        Effect.suspend(() => {
+          removed.push(passkey);
+          return note('onRemoved');
+        }),
       );
 
       assert.deepStrictEqual(steps, [
@@ -409,7 +405,7 @@ describe('removePasskey', () => {
     const { removed, onRemoved } = createRemovalHook();
 
     return Effect.gen(function* () {
-      const tag = yield* failureTagOf(removePasskey(userId, credentialId, onRemoved));
+      const tag = yield* failureTagOf(removePasskey(userId, credentialId, Effect.void, onRemoved));
 
       assert.strictEqual(tag, 'PasskeyUnknownCredential');
       assert.deepStrictEqual([...harness.store.passkeys.keys()], ['a', 'b']);
@@ -423,7 +419,7 @@ describe('removePasskey', () => {
     const { removed, onRemoved } = createRemovalHook();
 
     return Effect.gen(function* () {
-      const tag = yield* failureTagOf(removePasskey('user-1', 'a', onRemoved));
+      const tag = yield* failureTagOf(removePasskey('user-1', 'a', Effect.void, onRemoved));
 
       assert.strictEqual(tag, 'PasskeyLastCredential');
       assert.deepStrictEqual([...harness.store.passkeys.keys()], ['a', 'x']);
@@ -437,7 +433,7 @@ describe('removePasskey', () => {
     const { removed, onRemoved } = createRemovalHook();
 
     return Effect.gen(function* () {
-      yield* removePasskey('user-1', 'a', onRemoved);
+      yield* removePasskey('user-1', 'a', Effect.void, onRemoved);
 
       assert.strictEqual(harness.store.passkeys.size, 0);
       assert.deepStrictEqual(removed, [{ userId: 'user-1', credentialId: 'a' }]);
@@ -452,7 +448,7 @@ describe('removePasskey', () => {
 
     return Effect.gen(function* () {
       const failure = yield* Effect.flip(
-        removePasskey('user-1', 'a', onRemoved, Effect.fail(revoked)),
+        removePasskey('user-1', 'a', Effect.fail(revoked), onRemoved),
       );
 
       assert.strictEqual(failure, revoked);
@@ -491,7 +487,7 @@ describe('a store that answers what the port does not allow', () => {
     const { removed, onRemoved } = createRemovalHook();
 
     return Effect.gen(function* () {
-      const defect = yield* defectOf(removePasskey('user-1', 'a', onRemoved));
+      const defect = yield* defectOf(removePasskey('user-1', 'a', Effect.void, onRemoved));
 
       assert.instanceOf(defect, Error);
       assert.include((defect as Error).message, 'deletePasskey');

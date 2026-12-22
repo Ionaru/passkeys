@@ -414,7 +414,8 @@ In production, set `ORIGIN` to the public `https` address. Without it every cere
   sign-ups can pass `validateUsername` at the same moment.
 - **Keep sessions where all your servers can read them.** The memory store for challenges also works for one process
   only.
-- **Limit the request rate** of the endpoints, so that one client cannot fill your storage with challenges.
+- **Limit the request rate** of the endpoints, so that one client cannot fill your storage with challenges. Cover everything
+  below `/api/auth` and every method: Fresh also answers `HEAD`, a slash at the end and doubled slashes.
 - **Ask for a recent sign-in before adding a passkey.** A new passkey gives lasting access to the account. See
   [configuration.md](./configuration.md#getsessionuserid).
 - **Forbid other sites to frame your pages** with the `frame-ancestors` directive of a Content Security Policy, against

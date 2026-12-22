@@ -1,23 +1,45 @@
 import { passkeyErrorStatus } from '../api/errors.ts';
 import type { PasskeyErrorTag } from '../api/errors.ts';
 
+/** What a client reads for each failure. Fixed, so that it never describes the server: the detail is in `cause`. */
+export const passkeyErrorTexts: Readonly<Record<PasskeyErrorTag, string>> = {
+  PasskeyChallengeInvalid: 'Invalid challenge',
+  PasskeyChallengeNotOwned: 'Challenge does not belong to the signed-in user',
+  PasskeyMissingCredentialId: 'Missing credential id',
+  PasskeyCredentialIdTooLong: 'Credential ID too long',
+  PasskeyVerificationFailed: 'Verification failed',
+  PasskeyUnknownCredential: 'Unknown credential',
+  PasskeyNoneRegistered: 'No passkeys registered',
+  PasskeyAlreadyRegistered: 'Credential already registered',
+};
+
 /**
- * An expected ceremony failure: the client's request was wrong, not the server. Every other error that the
- * ceremonies throw is a server fault.
+ * An expected ceremony failure: the client's request was wrong, not the server. `_tag` says which one. Every other error
+ * that the ceremonies throw is a server fault.
  *
- * `message` and `cause` are for logs. They can describe the server's configuration, so never send them to a client.
+ * `cause` is for logs. It can describe the server's configuration, so never send it to a client.
  */
-export abstract class PasskeyError extends Error {
+export class PasskeyError extends Error {
   /** Which failure this is. */
   readonly _tag: PasskeyErrorTag;
   /** The HTTP status that belongs to this failure. */
   readonly status: number;
 
-  constructor(tag: PasskeyErrorTag, message: string, options?: ErrorOptions) {
-    super(message, options);
+  constructor(tag: PasskeyErrorTag, options?: ErrorOptions) {
+    super(passkeyErrorTexts[tag], options);
     this.name = tag;
     this._tag = tag;
     this.status = passkeyErrorStatus[tag];
+  }
+}
+
+/**
+ * The new credential ID is already stored, for any user. Throw it from `onRegistered` when `createPasskey` answers
+ * `duplicate`, after rolling back the new account.
+ */
+export class PasskeyAlreadyRegistered extends PasskeyError {
+  constructor(options?: ErrorOptions) {
+    super('PasskeyAlreadyRegistered', options);
   }
 }
 
@@ -43,83 +65,4 @@ const maximumLoggedCharacters = 300;
 export function describeErrorForLog(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   return text.slice(0, maximumLoggedCharacters).replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
-}
-
-/** The challenge is unknown, expired, already used or issued for another purpose. */
-export class PasskeyChallengeInvalid extends PasskeyError {
-  declare readonly _tag: 'PasskeyChallengeInvalid';
-
-  constructor(options?: ErrorOptions) {
-    super(
-      'PasskeyChallengeInvalid',
-      'The challenge is unknown, expired, already used or issued for another purpose',
-      options,
-    );
-  }
-}
-
-/** The challenge was issued to another signed-in user. */
-export class PasskeyChallengeNotOwned extends PasskeyError {
-  declare readonly _tag: 'PasskeyChallengeNotOwned';
-
-  constructor(options?: ErrorOptions) {
-    super('PasskeyChallengeNotOwned', 'The challenge was issued to another user', options);
-  }
-}
-
-/** The sign-in response has no credential ID. */
-export class PasskeyMissingCredentialId extends PasskeyError {
-  declare readonly _tag: 'PasskeyMissingCredentialId';
-
-  constructor(options?: ErrorOptions) {
-    super('PasskeyMissingCredentialId', 'The response has no credential ID', options);
-  }
-}
-
-/** The new credential ID is longer than WebAuthn allows. */
-export class PasskeyCredentialIdTooLong extends PasskeyError {
-  declare readonly _tag: 'PasskeyCredentialIdTooLong';
-
-  constructor(options?: ErrorOptions) {
-    super('PasskeyCredentialIdTooLong', 'The credential ID is longer than 1023 bytes', options);
-  }
-}
-
-/** The WebAuthn response did not verify. The reason is in `cause`. */
-export class PasskeyVerificationFailed extends PasskeyError {
-  declare readonly _tag: 'PasskeyVerificationFailed';
-
-  constructor(options?: ErrorOptions) {
-    super('PasskeyVerificationFailed', 'The WebAuthn response did not verify', options);
-  }
-}
-
-/** No stored passkey has that credential ID. */
-export class PasskeyUnknownCredential extends PasskeyError {
-  declare readonly _tag: 'PasskeyUnknownCredential';
-
-  constructor(options?: ErrorOptions) {
-    super('PasskeyUnknownCredential', 'No stored passkey has this credential ID', options);
-  }
-}
-
-/** Sign-in was started while no passkey exists at all. */
-export class PasskeyNoneRegistered extends PasskeyError {
-  declare readonly _tag: 'PasskeyNoneRegistered';
-
-  constructor(options?: ErrorOptions) {
-    super('PasskeyNoneRegistered', 'No passkey is registered yet', options);
-  }
-}
-
-/**
- * The new credential ID is already stored, for any user. Throw it from `onRegistered` when `createPasskey` answers
- * `duplicate`, after rolling back the new account.
- */
-export class PasskeyAlreadyRegistered extends PasskeyError {
-  declare readonly _tag: 'PasskeyAlreadyRegistered';
-
-  constructor(options?: ErrorOptions) {
-    super('PasskeyAlreadyRegistered', 'A stored passkey already has this credential ID', options);
-  }
 }

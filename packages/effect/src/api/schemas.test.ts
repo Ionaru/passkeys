@@ -85,28 +85,6 @@ describe('RegistrationResponseSchema', () => {
     );
   });
 
-  it('accepts 8 transports', () => {
-    const eight = withTransports(Array.from({ length: 8 }, () => 'usb'));
-
-    expect(decodeRegistration(eight)).toStrictEqual(Option.some(eight));
-  });
-
-  it('refuses 9 transports', () => {
-    const nine = withTransports(Array.from({ length: 9 }, () => 'usb'));
-
-    expect(decodeRegistration(nine)).toStrictEqual(Option.none());
-  });
-
-  it('accepts a transport of 32 characters', () => {
-    const longest = withTransports(['a'.repeat(32)]);
-
-    expect(decodeRegistration(longest)).toStrictEqual(Option.some(longest));
-  });
-
-  it('refuses a transport of 33 characters', () => {
-    expect(decodeRegistration(withTransports(['a'.repeat(33)]))).toStrictEqual(Option.none());
-  });
-
   it('decodes an unknown transport name', () => {
     const unknown = withTransports(['carrier-pigeon']);
 
@@ -115,7 +93,7 @@ describe('RegistrationResponseSchema', () => {
 });
 
 describe('AuthenticationResponseSchema', () => {
-  const withUserHandle = (userHandle: string) => ({
+  const withUserHandle = (userHandle: string | null | undefined) => ({
     ...authentication,
     response: { ...authentication.response, userHandle },
   });
@@ -136,15 +114,14 @@ describe('AuthenticationResponseSchema', () => {
     expect(decodeAuthentication(response)).toStrictEqual(Option.some(response));
   });
 
-  it('accepts a userHandle of 128 characters', () => {
-    const response = withUserHandle('a'.repeat(128));
+  it.each([undefined, null, ''])(
+    'decodes the userHandle %o of a client without one',
+    (userHandle) => {
+      const response = withUserHandle(userHandle);
 
-    expect(decodeAuthentication(response)).toStrictEqual(Option.some(response));
-  });
-
-  it('refuses a userHandle of 129 characters', () => {
-    expect(decodeAuthentication(withUserHandle('a'.repeat(129)))).toStrictEqual(Option.none());
-  });
+      expect(decodeAuthentication(response)).toStrictEqual(Option.some(response));
+    },
+  );
 });
 
 describe('PasskeyNameSchema', () => {

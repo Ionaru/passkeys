@@ -1,4 +1,4 @@
-import { PasskeyChallengeInvalid, PasskeyChallengeNotOwned } from './errors.ts';
+import { PasskeyError } from './errors.ts';
 import type { MaybePromise } from './store.ts';
 
 /** What a challenge was issued for. A challenge is only accepted by the ceremony it was issued for. */
@@ -105,27 +105,27 @@ export function checkChallenge<Purpose extends ChallengePurpose>(
   expectation: ChallengeExpectations[Purpose],
 ): Extract<ChallengeEntry, { readonly purpose: Purpose }> {
   if (!entry || entry.purpose !== purpose || !isNonEmptyString(entry.challenge)) {
-    throw new PasskeyChallengeInvalid();
+    throw new PasskeyError('PasskeyChallengeInvalid');
   }
   if (typeof entry.expiresAt !== 'number') {
-    throw new PasskeyChallengeInvalid({
+    throw new PasskeyError('PasskeyChallengeInvalid', {
       cause: new TypeError('ChallengeStore.takeChallenge must return expiresAt as a number'),
     });
   }
   if (!(expectation.now < entry.expiresAt)) {
-    throw new PasskeyChallengeInvalid();
+    throw new PasskeyError('PasskeyChallengeInvalid');
   }
   if (entry.purpose === ChallengePurpose.Register) {
     if (!isNonEmptyString(entry.userId) || !isNonEmptyString(entry.username)) {
-      throw new PasskeyChallengeInvalid();
+      throw new PasskeyError('PasskeyChallengeInvalid');
     }
   }
   if (entry.purpose === ChallengePurpose.Add) {
     if (!isNonEmptyString(entry.userId)) {
-      throw new PasskeyChallengeInvalid();
+      throw new PasskeyError('PasskeyChallengeInvalid');
     }
     if (entry.userId !== (expectation as ChallengeExpectations['add']).userId) {
-      throw new PasskeyChallengeNotOwned();
+      throw new PasskeyError('PasskeyChallengeNotOwned');
     }
   }
   return entry as Extract<ChallengeEntry, { readonly purpose: Purpose }>;
@@ -148,39 +148,6 @@ export interface MemoryChallengeStore extends ChallengeStore {
   takeChallenge(challengeId: string): ChallengeEntry | null;
 }
 
-interface Partition {
-  /** In insertion order, so the first entry is the oldest one. */
-  readonly entries: Map<string, ChallengeEntry>;
-  /** No entry expires before this time. */
-  earliestExpiry: number;
-}
-
-/**
- * Entries usually expire in the order they were saved, so looking at the oldest ones is enough. Only a full partition is
- * searched completely, and only when something in it can have expired: otherwise every request of a flood would pay for
- * that search.
- */
-function removeExpired(partition: Partition, currentTime: number, capacity: number): void {
-  const { entries } = partition;
-  for (const [challengeId, { expiresAt }] of entries) {
-    if (currentTime < expiresAt) {
-      break;
-    }
-    entries.delete(challengeId);
-  }
-  if (entries.size < capacity || currentTime < partition.earliestExpiry) {
-    return;
-  }
-  partition.earliestExpiry = Infinity;
-  for (const [challengeId, { expiresAt }] of entries) {
-    if (currentTime < expiresAt) {
-      partition.earliestExpiry = Math.min(partition.earliestExpiry, expiresAt);
-    } else {
-      entries.delete(challengeId);
-    }
-  }
-}
-
 /**
  * Keeps pending challenges in memory. Only for a server that runs as one process: another process, or the next one after
  * a restart, does not know them.
@@ -195,14 +162,15 @@ export function createMemoryChallengeStore(
   if (!Number.isSafeInteger(capacityPerPurpose) || capacityPerPurpose < 1) {
     throw new TypeError('passkeys: capacityPerPurpose must be a positive whole number');
   }
-  const partitions: Readonly<Record<ChallengePurpose, Partition>> = {
-    register: { entries: new Map(), earliestExpiry: Infinity },
-    add: { entries: new Map(), earliestExpiry: Infinity },
-    authenticate: { entries: new Map(), earliestExpiry: Infinity },
+  /** In insertion order. The ceremonies give every challenge the same time to live, so the first one expires first. */
+  const entriesByPurpose: Readonly<Record<ChallengePurpose, Map<string, ChallengeEntry>>> = {
+    register: new Map(),
+    add: new Map(),
+    authenticate: new Map(),
   };
 
   const take = (challengeId: string): ChallengeEntry | null => {
-    for (const { entries } of Object.values(partitions)) {
+    for (const entries of Object.values(entriesByPurpose)) {
       const entry = entries.get(challengeId);
       if (entry !== undefined) {
         entries.delete(challengeId);
@@ -215,17 +183,16 @@ export function createMemoryChallengeStore(
   return {
     saveChallenge: (challengeId, entry) => {
       take(challengeId);
-      const partition = partitions[entry.purpose];
-      removeExpired(partition, now(), capacityPerPurpose);
-      for (const oldestId of partition.entries.keys()) {
-        if (partition.entries.size < capacityPerPurpose) {
+      const entries = entriesByPurpose[entry.purpose];
+      const currentTime = now();
+      for (const [oldestId, { expiresAt }] of entries) {
+        if (entries.size < capacityPerPurpose && currentTime < expiresAt) {
           break;
         }
-        partition.entries.delete(oldestId);
+        entries.delete(oldestId);
       }
       // A copy through JSON shares no memory with the request. Node keeps a whole URL alive for a username cut from it.
-      partition.entries.set(challengeId, JSON.parse(JSON.stringify(entry)) as ChallengeEntry);
-      partition.earliestExpiry = Math.min(partition.earliestExpiry, entry.expiresAt);
+      entries.set(challengeId, JSON.parse(JSON.stringify(entry)) as ChallengeEntry);
     },
     takeChallenge: (challengeId) => {
       const entry = take(challengeId);

@@ -13,14 +13,7 @@ export {
   PasskeyVerificationFailed,
 } from './errors.ts';
 export { makePasskeyGroup } from './group.ts';
-export type {
-  AuthenticateEndpoint,
-  AuthenticateOptionsEndpoint,
-  PasskeyGroup,
-  PasskeyGroupOptions,
-  RegisterEndpoint,
-  RegisterOptionsEndpoint,
-} from './group.ts';
+export type { PasskeyGroup, PasskeyGroupOptions } from './group.ts';
 export {
   AuthenticationChallengeSchema,
   AuthenticationResponseSchema,

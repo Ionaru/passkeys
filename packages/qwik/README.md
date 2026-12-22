@@ -430,7 +430,8 @@ to your app:
 - **Protect adding a passkey.** A new passkey gives lasting access to the account, so consider a recent sign-in: let
   `getSessionUserId` answer null for an older session.
 - **Limit the request rate** of the endpoints that start a ceremony, because each start stores a challenge. The package
-  and the example do not do that.
+  and the example do not do that. In a proxy, cover everything below `/api/auth`: the server removes doubled slashes before
+  the plugin sees the path.
 - **List your origins exactly.** A function for `expectedOrigin` must not return anything it read from the request,
   because the caller controls that.
 - **User verification is required** by default: a fingerprint, face or PIN. With `userVerification: 'preferred'` a stolen
@@ -501,22 +502,22 @@ challenges and sessions in something they share, see [Storage](/packages/qwik/do
 
 `passkeyAuth` throws a `TypeError` at startup for settings that can never work.
 
-| Option              | Value                                                                                                                        |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `rpId`              | The bare host name, such as `example.com`. Use a parent domain only when several subdomains must share passkeys. Required.   |
-| `rpName`            | The name of your site. Required.                                                                                             |
-| `expectedOrigin`    | An origin, a list, or a function of the `Request`. Required.                                                                 |
-| `store`             | Your `PasskeyStore`. Required.                                                                                               |
-| `challenges`        | A `ChallengeStore`, or `createMemoryChallengeStore()`. Required.                                                             |
-| `getSessionUserId`  | `(event)`: the signed-in user, or null. Required.                                                                            |
-| `onRegistered`      | `(verified, event)`: creates the account with its passkey and starts a session. Required.                                    |
-| `onAuthenticated`   | `(userId, event, result)`: starts a session. Required.                                                                       |
-| `validateUsername`  | `(username, event)`: a text that refuses the name, or null.                                                                  |
-| `userVerification`  | `'required'` (default) or `'preferred'`.                                                                                     |
-| `expectedTopOrigin` | Origins of other sites that may show yours in an iframe. Without it, those ceremonies are refused.                           |
-| `basePath`          | The prefix of the endpoints, `/api/auth` by default. Give the client the same.                                               |
-| `paths`             | Other last parts of the endpoints, each with a slash in front, such as `{ register: '/sign-up' }`. Give the client the same. |
-| `onError`           | `(error, request)`: receives the detail of a failure. Logs to the console by default.                                        |
+| Option              | Value                                                                                                                                                                                                           |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rpId`              | The bare host name, such as `example.com`. Use a parent domain only when several subdomains must share passkeys. Required.                                                                                      |
+| `rpName`            | The name of your site. Required.                                                                                                                                                                                |
+| `expectedOrigin`    | An origin, a list, or a function of the `Request`. Required.                                                                                                                                                    |
+| `store`             | Your `PasskeyStore`. Required.                                                                                                                                                                                  |
+| `challenges`        | A `ChallengeStore`, or `createMemoryChallengeStore()`. Required.                                                                                                                                                |
+| `getSessionUserId`  | `(event)`: the signed-in user, or null. Required.                                                                                                                                                               |
+| `onRegistered`      | `(verified, event)`: creates the account with its passkey and starts a session. Required.                                                                                                                       |
+| `onAuthenticated`   | `(userId, event, result)`: starts a session. Required.                                                                                                                                                          |
+| `validateUsername`  | `(username, event)`: a text that refuses the name, or null.                                                                                                                                                     |
+| `userVerification`  | `'required'` (default) or `'preferred'`.                                                                                                                                                                        |
+| `expectedTopOrigin` | Origins of other sites that may show yours in an iframe. Without it, those ceremonies are refused.                                                                                                              |
+| `basePath`          | The prefix of the endpoints, `/api/auth` by default. Give the client the same.                                                                                                                                  |
+| `paths`             | Other last parts of the endpoints, each with a slash in front, such as `{ register: '/sign-up' }`. Give the client the same.                                                                                    |
+| `onError`           | `(error, request)`: receives the detail of a failure. Logs to the console by default. In your own log, write `describeErrorForLog(error.cause ?? error)` for a `PasskeyError`, because it can quote the client. |
 
 A site that frames yours can trick the user into clicking, and Safari does not report the outer site, so once
 `expectedTopOrigin` is set, any site passes there. Also send the `frame-ancestors` directive of a Content Security Policy.

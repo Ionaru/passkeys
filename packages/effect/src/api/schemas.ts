@@ -2,7 +2,6 @@ import {
   type AuthenticationOptions,
   type AuthenticationResponse,
   type PasskeyChallenge,
-  passkeyLimits,
   type RegistrationOptions,
   type RegistrationResponse,
 } from '@ionaru/passkeys/api';
@@ -12,8 +11,6 @@ import { Schema } from 'effect';
 export const credentialIdCharacters: number = 1366;
 
 const challengeIdCharacters = 512;
-const transportCharacters = 32;
-const maximumTransports = 8;
 const passkeyNameCharacters = 100;
 
 const base64UrlPattern = /^[A-Za-z0-9_-]+$/;
@@ -39,17 +36,10 @@ export const RegistrationResponseSchema: Schema.Codec<RegistrationResponse> = Sc
   rawId: credentialIdSchema,
   type: Schema.Literal('public-key'),
   response: Schema.Struct({
-    clientDataJSON: base64UrlSchema(passkeyLimits.clientDataCharacters),
-    attestationObject: base64UrlSchema(passkeyLimits.attestationObjectCharacters),
-    transports: Schema.optionalKey(
-      Schema.Array(
-        Schema.String.check(
-          Schema.makeFilter((value: string) => value.length <= transportCharacters),
-        ),
-      ).check(
-        Schema.makeFilter((value: ReadonlyArray<string>) => value.length <= maximumTransports),
-      ),
-    ),
+    clientDataJSON: Schema.String,
+    attestationObject: Schema.String,
+    // Not `optionalKey`: the browser library sets the key to undefined when the browser does not tell.
+    transports: Schema.optional(Schema.Array(Schema.String)),
   }),
 }).annotate({ identifier: 'RegistrationResponse' });
 
@@ -59,10 +49,13 @@ export const AuthenticationResponseSchema: Schema.Codec<AuthenticationResponse> 
   rawId: credentialIdSchema,
   type: Schema.Literal('public-key'),
   response: Schema.Struct({
-    clientDataJSON: base64UrlSchema(passkeyLimits.clientDataCharacters),
-    authenticatorData: base64UrlSchema(passkeyLimits.authenticatorDataCharacters),
-    signature: base64UrlSchema(passkeyLimits.signatureCharacters),
-    userHandle: Schema.optionalKey(base64UrlSchema(passkeyLimits.userHandleCharacters)),
+    clientDataJSON: Schema.String,
+    authenticatorData: Schema.String,
+    signature: Schema.String,
+    // Clients send undefined, null or an empty string when the authenticator returned none. Core reads each as absent.
+    userHandle: Schema.optional(
+      Schema.NullOr(Schema.String),
+    ) as unknown as Schema.optional<Schema.String>,
   }),
 }).annotate({ identifier: 'AuthenticationResponse' });
 

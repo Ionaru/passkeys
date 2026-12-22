@@ -619,7 +619,7 @@ describe('the log of a refused registration', () => {
       assert.deepStrictEqual(recorder.entries, [
         {
           level: 'Warn',
-          message: `${verificationPrefix}The credential ID is longer than 1023 bytes`,
+          message: `${verificationPrefix}Credential ID too long`,
         },
       ]);
     }).pipe(Effect.provide(harness.layer));
@@ -659,7 +659,7 @@ describe('the log of a refused registration', () => {
       assert.strictEqual(tag, 'PasskeyChallengeInvalid');
       assert.deepStrictEqual(
         recorder.entries.map((entry) => entry.message),
-        ['passkeys: PasskeyChallengeInvalid: The challenge was issued to another user'],
+        ['passkeys: PasskeyChallengeInvalid: Challenge does not belong to the signed-in user'],
       );
     }).pipe(Effect.provide(harness.layer));
   });

@@ -35,18 +35,7 @@ export type {
   MemoryChallengeStoreOptions,
   RegisterChallengeEntry,
 } from './challenges.ts';
-export {
-  describeErrorForLog,
-  PasskeyAlreadyRegistered,
-  PasskeyChallengeInvalid,
-  PasskeyChallengeNotOwned,
-  PasskeyCredentialIdTooLong,
-  PasskeyError,
-  PasskeyMissingCredentialId,
-  PasskeyNoneRegistered,
-  PasskeyUnknownCredential,
-  PasskeyVerificationFailed,
-} from './errors.ts';
+export { describeErrorForLog, PasskeyAlreadyRegistered, PasskeyError } from './errors.ts';
 export { assertRelyingPartyConfig } from './relying-party.ts';
 export type { RelyingPartyConfig, UserVerification } from './relying-party.ts';
 export { createPasskeyRoutes } from './routes.ts';

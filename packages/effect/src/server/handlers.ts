@@ -13,7 +13,7 @@ import {
   type HttpApiMiddleware,
 } from 'effect/http-api';
 
-import type { PasskeyGroup } from '../api/group.ts';
+import type { OnlyKnownKeys, PasskeyGroup } from '../api/group.ts';
 import { credentialIdCharacters } from '../api/schemas.ts';
 import {
   beginAddPasskey,
@@ -61,26 +61,12 @@ type ErrorOf<Group, Identifier extends string> = HttpApiEndpoint.Error<
 
 /** Anything `makePasskeyGroup` returned. */
 export interface PasskeyGroupLike extends HttpApiGroup.Constraint {
-  readonly endpoints: HttpApiGroup.Constraint['endpoints'] & {
-    readonly registerOptions: HttpApiEndpoint.Constraint;
-    readonly register: HttpApiEndpoint.Constraint;
-    readonly authenticateOptions: HttpApiEndpoint.Constraint;
-    readonly authenticate: HttpApiEndpoint.Constraint;
-    readonly addOptions: HttpApiEndpoint.Constraint;
-    readonly add: HttpApiEndpoint.Constraint;
-    readonly list: HttpApiEndpoint.Constraint;
-    readonly remove: HttpApiEndpoint.Constraint;
-  };
+  readonly endpoints: HttpApiGroup.Constraint['endpoints'] &
+    Readonly<Record<keyof ErasedGroup['endpoints'], HttpApiEndpoint.Constraint>>;
 }
 
 /** The host's part of the endpoints. The types of payloads, answers and errors come from the group's schemas. */
-export interface PasskeyHooks<
-  Group,
-  RegisterBeginRequirements,
-  RegisteredRequirements,
-  AuthenticatedRequirements,
-  RemovedRequirements,
-> {
+export interface PasskeyHooks<Group> {
   /**
    * Says who creates an account, or refuses it. Check everything here, because the client chose the payload. The username
    * must not be blank and needs a maximum length. The user ID must be new: with the ID of an existing account, anyone could add their passkey to
@@ -88,7 +74,7 @@ export interface PasskeyHooks<
    */
   readonly onRegisterBegin: (
     payload: PayloadOf<Group, 'registerOptions'>,
-  ) => Effect.Effect<NewAccount, ErrorOf<Group, 'registerOptions'>, RegisterBeginRequirements>;
+  ) => Effect.Effect<NewAccount, ErrorOf<Group, 'registerOptions'>, unknown>;
   /**
    * Creates the account and stores `registration.passkey`, both or neither. The credential ID must be unique over all
    * users: fail with `PasskeyAlreadyRegistered` on a duplicate, and never overwrite. Usually starts a session as well.
@@ -96,24 +82,16 @@ export interface PasskeyHooks<
   readonly onRegistered: (
     registration: VerifiedRegistration,
     payload: PayloadOf<Group, 'register'>,
-  ) => Effect.Effect<
-    SuccessOf<Group, 'register'>,
-    ErrorOf<Group, 'register'>,
-    RegisteredRequirements
-  >;
+  ) => Effect.Effect<SuccessOf<Group, 'register'>, ErrorOf<Group, 'register'>, unknown>;
   /**
    * Starts a session for the passkey's user. Runs in the unit of work that stores the new counter, so that a failure
    * undoes both.
    */
   readonly onAuthenticated: (
     passkey: VerifiedPasskey,
-  ) => Effect.Effect<
-    SuccessOf<Group, 'authenticate'>,
-    ErrorOf<Group, 'authenticate'>,
-    AuthenticatedRequirements
-  >;
+  ) => Effect.Effect<SuccessOf<Group, 'authenticate'>, ErrorOf<Group, 'authenticate'>, unknown>;
   /** Runs after a passkey was removed, in the same unit of work. For example to end the user's other sessions. */
-  readonly onRemoved?: (removed: RemovedPasskey) => Effect.Effect<void, never, RemovedRequirements>;
+  readonly onRemoved?: (removed: RemovedPasskey) => Effect.Effect<void, never, unknown>;
 }
 
 // `HttpApiBuilder.group` does not typecheck for a generic group. So the handlers are written for a group whose host
@@ -121,26 +99,14 @@ export interface PasskeyHooks<
 type ErasedGroup = PasskeyGroup<
   string,
   HttpApiMiddleware.AnyId,
-  undefined,
-  Record<never, never>,
-  readonly [typeof Schema.Unknown],
-  Record<never, never>,
-  typeof Schema.Unknown,
-  readonly [typeof Schema.Unknown],
-  typeof Schema.Unknown,
-  readonly [typeof Schema.Unknown]
+  {
+    readonly registerBeginErrors: readonly [typeof Schema.Unknown];
+    readonly registerFinishSuccess: typeof Schema.Unknown;
+    readonly registerFinishErrors: readonly [typeof Schema.Unknown];
+    readonly authenticateFinishSuccess: typeof Schema.Unknown;
+    readonly authenticateFinishErrors: readonly [typeof Schema.Unknown];
+  }
 >;
-
-/* oxlint-disable typescript/no-explicit-any -- the erased types are cast back to the exact public ones */
-interface ErasedHooks {
-  readonly onRegisterBegin: (payload: any) => Effect.Effect<NewAccount, any, any>;
-  readonly onRegistered: (
-    registration: VerifiedRegistration,
-    payload: any,
-  ) => Effect.Effect<any, any, any>;
-  readonly onAuthenticated: (passkey: VerifiedPasskey) => Effect.Effect<any, any, any>;
-  readonly onRemoved?: (removed: RemovedPasskey) => Effect.Effect<void, never, any>;
-}
 
 /**
  * Refuses a body without a `Content-Type`. Effect reads one as JSON, and a page on another site can make a browser send
@@ -162,10 +128,11 @@ const withoutCaching = HttpEffect.appendPreResponseHandler((_request, response) 
   Effect.succeed(HttpServerResponse.setHeader(response, 'cache-control', 'no-store')),
 );
 
+/* oxlint-disable typescript/no-explicit-any -- erased types, cast back to the exact public ones */
 const implement = (
   api: unknown,
   groupIdentifier: string,
-  hooks: ErasedHooks,
+  hooks: PasskeyHooks<ErasedGroup>,
   currentUserId: Effect.Effect<string, never, any>,
   recheckSession: Effect.Effect<void, any, any>,
 ) =>
@@ -200,12 +167,10 @@ const implement = (
       )
       .handle('remove', ({ params }) =>
         Effect.flatMap(currentUserId, (userId) =>
-          removePasskey(userId, params.credentialId, hooks.onRemoved, recheckSession),
+          removePasskey(userId, params.credentialId, recheckSession, hooks.onRemoved),
         ),
       ),
   );
-
-/* oxlint-enable typescript/no-explicit-any */
 
 /** Refuses a group with other endpoints: nothing would implement those. */
 type OnlyPasskeyEndpoints<Group extends PasskeyGroupLike> = [
@@ -217,19 +182,10 @@ type OnlyPasskeyEndpoints<Group extends PasskeyGroupLike> = [
 /** What `makePasskeyHandlers` needs from the host. */
 export interface PasskeyHandlersOptions<
   Group extends PasskeyGroupLike,
-  RegisterBeginRequirements,
-  RegisteredRequirements,
-  AuthenticatedRequirements,
-  RemovedRequirements,
+  Hooks extends PasskeyHooks<Group>,
   RecheckRequirements,
 > {
-  readonly hooks: PasskeyHooks<
-    Group,
-    RegisterBeginRequirements,
-    RegisteredRequirements,
-    AuthenticatedRequirements,
-    RemovedRequirements
-  >;
+  readonly hooks: Hooks & OnlyKnownKeys<Hooks, PasskeyHooks<Group>>;
   /** The ID of the signed-in user, from what the session middleware provides. */
   readonly currentUserId: Effect.Effect<
     string,
@@ -249,6 +205,15 @@ export interface PasskeyHandlersOptions<
   >;
 }
 
+/** The services that a hook needs. */
+type HookServices<Hook> = Hook extends (
+  ...input: any
+) => Effect.Effect<any, any, infer Requirements>
+  ? Requirements
+  : never;
+
+/* oxlint-enable typescript/no-explicit-any */
+
 /**
  * Implements the endpoints of `makePasskeyGroup` as a layer for `HttpApiBuilder.layer`. Pass `passkeyRouterConfig` to the
  * router as well. Take the group from the API, such as `Api.groups.passkeys`: a prefix or middleware of the whole API makes it
@@ -261,22 +226,12 @@ export const makePasskeyHandlers = <
   ApiId extends string,
   Groups extends HttpApiGroup.Constraint,
   Group extends Groups & PasskeyGroupLike,
-  RegisterBeginRequirements = never,
-  RegisteredRequirements = never,
-  AuthenticatedRequirements = never,
-  RemovedRequirements = never,
+  Hooks extends PasskeyHooks<Group>,
   RecheckRequirements = never,
 >(
   api: HttpApi.HttpApi<ApiId, Groups>,
   group: Group & OnlyPasskeyEndpoints<Group>,
-  options: PasskeyHandlersOptions<
-    Group,
-    RegisterBeginRequirements,
-    RegisteredRequirements,
-    AuthenticatedRequirements,
-    RemovedRequirements,
-    RecheckRequirements
-  >,
+  options: PasskeyHandlersOptions<Group, Hooks, RecheckRequirements>,
 ): Layer.Layer<
   HttpApiGroup.Service<ApiId, Group['identifier']>,
   never,
@@ -287,18 +242,27 @@ export const makePasskeyHandlers = <
   | HttpApiEndpoint.Middleware<HttpApiGroup.Endpoints<Group>>
   | HttpApiEndpoint.MiddlewareServices<HttpApiGroup.Endpoints<Group>>
   | HttpApiEndpoint.ServerServices<HttpApiGroup.Endpoints<Group>>
-  | HttpApiEndpoint.ExcludeProvided<EndpointOf<Group, 'registerOptions'>, RegisterBeginRequirements>
-  | HttpApiEndpoint.ExcludeProvided<EndpointOf<Group, 'register'>, RegisteredRequirements>
-  | HttpApiEndpoint.ExcludeProvided<EndpointOf<Group, 'authenticate'>, AuthenticatedRequirements>
+  | HttpApiEndpoint.ExcludeProvided<
+      EndpointOf<Group, 'registerOptions'>,
+      HookServices<Hooks['onRegisterBegin']>
+    >
+  | HttpApiEndpoint.ExcludeProvided<
+      EndpointOf<Group, 'register'>,
+      HookServices<Hooks['onRegistered']>
+    >
+  | HttpApiEndpoint.ExcludeProvided<
+      EndpointOf<Group, 'authenticate'>,
+      HookServices<Hooks['onAuthenticated']>
+    >
   | HttpApiEndpoint.ExcludeProvided<
       EndpointOf<Group, 'remove'>,
-      RemovedRequirements | RecheckRequirements
+      HookServices<Hooks['onRemoved']> | RecheckRequirements
     >
 > =>
   implement(
     api,
     group.identifier,
-    options.hooks as ErasedHooks,
+    options.hooks as never,
     options.currentUserId,
     options.recheckSession,
   ) as never;

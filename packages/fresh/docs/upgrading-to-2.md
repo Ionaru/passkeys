@@ -79,102 +79,43 @@ passkeyAuth(app, {
 
 ### Before and after
 
+Two methods change, and `saveChallenge` and `takeChallenge` move to the `ChallengeStore`. The other methods stay as they
+are.
+
 ```ts
 // Before (1.x)
-import type { ChallengeEntry, PasskeyStore, StoredPasskey } from '@ionaru/fresh-passkeys/server';
-
-export class Store implements PasskeyStore {
-  private readonly pending = new Map<string, ChallengeEntry>();
-  private readonly passkeys = new Map<string, StoredPasskey>();
-  private readonly usernames = new Map<string, string>();
-
-  saveChallenge(challengeId: string, entry: ChallengeEntry): void {
-    this.pending.set(challengeId, entry);
+createPasskey(passkey: StoredPasskey): void {
+  if (this.passkeys.has(passkey.credentialId)) {
+    throw new Error('Duplicate credential ID');
   }
+  this.passkeys.set(passkey.credentialId, passkey);
+}
 
-  takeChallenge(challengeId: string): ChallengeEntry | null {
-    const entry = this.pending.get(challengeId);
-    this.pending.delete(challengeId);
-    return entry && entry.expiresAt >= Date.now() ? entry : null;
-  }
-
-  findPasskey(credentialId: string): StoredPasskey | null {
-    return this.passkeys.get(credentialId) ?? null;
-  }
-
-  listPasskeys(userId: string): StoredPasskey[] {
-    return [...this.passkeys.values()].filter((passkey) => passkey.userId === userId);
-  }
-
-  createPasskey(passkey: StoredPasskey): void {
-    if (this.passkeys.has(passkey.credentialId)) {
-      throw new Error('Duplicate credential ID');
-    }
-    this.passkeys.set(passkey.credentialId, passkey);
-  }
-
-  setCounter(credentialId: string, counter: number): void {
-    const passkey = this.passkeys.get(credentialId);
-    if (passkey) {
-      passkey.counter = counter;
-    }
-  }
-
-  hasAnyPasskeys(): boolean {
-    return this.passkeys.size > 0;
-  }
-
-  findUsername(userId: string): string | null {
-    return this.usernames.get(userId) ?? null;
+setCounter(credentialId: string, counter: number): void {
+  const passkey = this.passkeys.get(credentialId);
+  if (passkey) {
+    passkey.counter = counter;
   }
 }
 ```
 
 ```ts
 // After (2.0)
-import type {
-  CreatePasskeyResult,
-  NewPasskey,
-  PasskeyStore,
-  StoredPasskey,
-} from '@ionaru/fresh-passkeys/server';
-
-export class Store implements PasskeyStore {
-  private readonly passkeys = new Map<string, StoredPasskey>();
-  private readonly usernames = new Map<string, string>();
-
-  findPasskey(credentialId: string): StoredPasskey | null {
-    return this.passkeys.get(credentialId) ?? null;
+createPasskey(passkey: NewPasskey): CreatePasskeyResult {
+  if (this.passkeys.has(passkey.credentialId)) {
+    return 'duplicate';
   }
+  this.passkeys.set(passkey.credentialId, passkey);
+  return 'created';
+}
 
-  listPasskeys(userId: string): StoredPasskey[] {
-    return [...this.passkeys.values()].filter((passkey) => passkey.userId === userId);
+updateCounter(userId: string, credentialId: string, expected: number, next: number): boolean {
+  const passkey = this.passkeys.get(credentialId);
+  if (passkey?.userId !== userId || passkey.counter !== expected) {
+    return false;
   }
-
-  createPasskey(passkey: NewPasskey): CreatePasskeyResult {
-    if (this.passkeys.has(passkey.credentialId)) {
-      return 'duplicate';
-    }
-    this.passkeys.set(passkey.credentialId, passkey);
-    return 'created';
-  }
-
-  updateCounter(userId: string, credentialId: string, expected: number, next: number): boolean {
-    const passkey = this.passkeys.get(credentialId);
-    if (passkey?.userId !== userId || passkey.counter !== expected) {
-      return false;
-    }
-    this.passkeys.set(credentialId, { ...passkey, counter: next });
-    return true;
-  }
-
-  hasAnyPasskeys(): boolean {
-    return this.passkeys.size > 0;
-  }
-
-  findUsername(userId: string): string | null {
-    return this.usernames.get(userId) ?? null;
-  }
+  this.passkeys.set(credentialId, { ...passkey, counter: next });
+  return true;
 }
 ```
 

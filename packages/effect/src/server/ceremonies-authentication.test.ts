@@ -219,25 +219,6 @@ describe('an unknown credential', () => {
       assert.deepStrictEqual(writeCalls(harness.store), []);
     }).pipe(Effect.provide(harness.layer));
   });
-
-  it.effect('fails verification before any lookup when rawId differs from id', () => {
-    const harness = createCeremonyHarness();
-    const { seen, hook } = createHook();
-
-    return Effect.gen(function* () {
-      const { credential } = yield* seedPasskey(harness);
-      const { input } = yield* startSignIn(harness, credential, {
-        id: encodeBase64URLText('another-credential-id'),
-      });
-      const callsBefore = harness.store.calls.length;
-
-      const tag = yield* failureTagOf(finishAuthentication(input, hook));
-
-      assert.strictEqual(tag, 'PasskeyVerificationFailed');
-      assert.deepStrictEqual(harness.store.calls.slice(callsBefore), []);
-      assert.deepStrictEqual(seen, []);
-    }).pipe(Effect.provide(harness.layer));
-  });
 });
 
 /** Sign-ins that do not verify against what is stored. Core's tests have every other reason. */
@@ -320,22 +301,6 @@ describe('the challenge after a failed sign-in', () => {
       const { challenge, input } = yield* startSignIn(harness, unstored.credential);
       const tag = yield* failureTagOf(finishAuthentication(input, createHook().hook));
       assert.strictEqual(tag, 'PasskeyUnknownCredential');
-
-      assert.strictEqual(yield* retry(harness, credential, challenge), 'PasskeyChallengeInvalid');
-      assert.deepStrictEqual(writeCalls(harness.store), []);
-    }).pipe(Effect.provide(harness.layer));
-  });
-
-  it.effect('is used up after a rawId that differs from id', () => {
-    const harness = createCeremonyHarness();
-
-    return Effect.gen(function* () {
-      const { credential } = yield* seedPasskey(harness);
-      const { challenge, input } = yield* startSignIn(harness, credential, {
-        id: encodeBase64URLText('another-credential-id'),
-      });
-      const tag = yield* failureTagOf(finishAuthentication(input, createHook().hook));
-      assert.strictEqual(tag, 'PasskeyVerificationFailed');
 
       assert.strictEqual(yield* retry(harness, credential, challenge), 'PasskeyChallengeInvalid');
       assert.deepStrictEqual(writeCalls(harness.store), []);
@@ -486,24 +451,15 @@ describe('a store that answers what the port does not allow', () => {
 });
 
 describe('the log of a refused sign-in', () => {
-  it.effect.each([
-    {
-      label: 'a counter that updateCounter refuses',
+  it.effect('logs one warning for a counter that updateCounter refuses', () => {
+    const harness = createCeremonyHarness({
       storeOverrides: { updateCounter: () => Effect.succeed(false) },
-      overrides: {},
-    },
-    {
-      label: 'a rawId that differs from id',
-      storeOverrides: {},
-      overrides: { id: encodeBase64URLText('another-credential-id') },
-    },
-  ])('logs one warning for $label', ({ storeOverrides, overrides }) => {
-    const harness = createCeremonyHarness({ storeOverrides });
+    });
     const recorder = createLogRecorder();
 
     return Effect.gen(function* () {
       const { credential } = yield* seedPasskey(harness);
-      const { input } = yield* startSignIn(harness, credential, overrides);
+      const { input } = yield* startSignIn(harness, credential);
 
       const tag = yield* failureTagOf(
         finishAuthentication(input, createHook().hook).pipe(Effect.provide(recorder.layer)),

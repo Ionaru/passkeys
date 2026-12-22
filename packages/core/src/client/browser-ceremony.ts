@@ -44,61 +44,31 @@ export type CeremonyResult<BrowserResponse> =
   | { readonly _tag: 'Ok'; readonly response: BrowserResponse }
   | { readonly _tag: 'Failed'; readonly failure: PasskeyFailure; readonly cause: unknown };
 
-const cancelledNames: ReadonlySet<string> = new Set(['NotAllowedError', 'AbortError']);
-
 const browserUnsupportedCode = 'ERROR_PASSKEYS_UNSUPPORTED';
 
-const unsupportedCodes: ReadonlySet<string> = new Set([
-  browserUnsupportedCode,
-  'ERROR_AUTHENTICATOR_MISSING_DISCOVERABLE_CREDENTIAL_SUPPORT',
-  'ERROR_AUTHENTICATOR_MISSING_USER_VERIFICATION_SUPPORT',
-  'ERROR_AUTHENTICATOR_NO_SUPPORTED_PUBKEYCREDPARAMS_ALG',
+/**
+ * By the `name` or the `code` of an error. A `WebAuthnError` has the name of the browser's error behind it, so a
+ * dismissed prompt (`ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY`) is found by its name.
+ */
+const failures: ReadonlyMap<unknown, PasskeyFailure> = new Map<unknown, PasskeyFailure>([
+  ['NotAllowedError', PasskeyFailure.Cancelled],
+  ['AbortError', PasskeyFailure.Cancelled],
+  ['ERROR_CEREMONY_ABORTED', PasskeyFailure.Cancelled],
+  ['ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED', PasskeyFailure.AlreadyRegistered],
+  [browserUnsupportedCode, PasskeyFailure.Unsupported],
+  ['ERROR_AUTHENTICATOR_MISSING_DISCOVERABLE_CREDENTIAL_SUPPORT', PasskeyFailure.Unsupported],
+  ['ERROR_AUTHENTICATOR_MISSING_USER_VERIFICATION_SUPPORT', PasskeyFailure.Unsupported],
+  ['ERROR_AUTHENTICATOR_NO_SUPPORTED_PUBKEYCREDPARAMS_ALG', PasskeyFailure.Unsupported],
+  ['ERROR_INVALID_DOMAIN', PasskeyFailure.Misconfigured],
+  ['ERROR_INVALID_RP_ID', PasskeyFailure.Misconfigured],
+  ['ERROR_INVALID_USER_ID_LENGTH', PasskeyFailure.Misconfigured],
+  ['ERROR_MALFORMED_PUBKEYCREDPARAMS', PasskeyFailure.Misconfigured],
 ]);
-
-const misconfiguredCodes: ReadonlySet<string> = new Set([
-  'ERROR_INVALID_DOMAIN',
-  'ERROR_INVALID_RP_ID',
-  'ERROR_INVALID_USER_ID_LENGTH',
-  'ERROR_MALFORMED_PUBKEYCREDPARAMS',
-]);
-
-// A raw DOMException has a numeric legacy `code` (0, 11, 18 ...), so only a string counts.
-function readString(value: unknown, key: string): string | undefined {
-  if (typeof value !== 'object' || value === null) {
-    return undefined;
-  }
-  const field = (value as Record<string, unknown>)[key];
-  return typeof field === 'string' ? field : undefined;
-}
 
 /** Names what went wrong with a browser ceremony, from the error it threw. */
 export function toPasskeyFailure(error: unknown): PasskeyFailure {
-  const name = readString(error, 'name');
-  if (name !== undefined && cancelledNames.has(name)) {
-    return PasskeyFailure.Cancelled;
-  }
-
-  const code = readString(error, 'code');
-  if (code === undefined) {
-    return PasskeyFailure.Failed;
-  }
-  if (code === 'ERROR_CEREMONY_ABORTED') {
-    return PasskeyFailure.Cancelled;
-  }
-  if (code === 'ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY') {
-    const causeName = readString((error as { readonly cause?: unknown }).cause, 'name');
-    return causeName === 'NotAllowedError' ? PasskeyFailure.Cancelled : PasskeyFailure.Failed;
-  }
-  if (code === 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED') {
-    return PasskeyFailure.AlreadyRegistered;
-  }
-  if (unsupportedCodes.has(code)) {
-    return PasskeyFailure.Unsupported;
-  }
-  if (misconfiguredCodes.has(code)) {
-    return PasskeyFailure.Misconfigured;
-  }
-  return PasskeyFailure.Failed;
+  const { name, code } = (error ?? {}) as { readonly name?: unknown; readonly code?: unknown };
+  return failures.get(name) ?? failures.get(code) ?? PasskeyFailure.Failed;
 }
 
 /** Whether this browser can create and use passkeys. */
@@ -118,14 +88,8 @@ export function assertPasskeysSupported(): void {
 async function runCeremony<BrowserResponse>(
   start: () => Promise<BrowserResponse>,
 ): Promise<CeremonyResult<BrowserResponse>> {
-  if (!passkeysSupported()) {
-    return {
-      _tag: CeremonyResultTag.Failed,
-      failure: PasskeyFailure.Unsupported,
-      cause: undefined,
-    };
-  }
   try {
+    assertPasskeysSupported();
     return { _tag: CeremonyResultTag.Ok, response: await start() };
   } catch (error) {
     return { _tag: CeremonyResultTag.Failed, failure: toPasskeyFailure(error), cause: error };

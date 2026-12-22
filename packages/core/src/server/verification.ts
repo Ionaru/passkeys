@@ -10,14 +10,16 @@ import {
 } from '@simplewebauthn/server';
 import {
   cose,
+  decodeAttestationObject,
   decodeClientDataJSON,
   decodeCredentialPublicKey,
   isoBase64URL,
+  isoCBOR,
 } from '@simplewebauthn/server/helpers';
 
 import { passkeyLimits } from '../api/limits.ts';
 import type { AuthenticationOptions, RegistrationOptions } from '../api/types.ts';
-import { PasskeyVerificationFailed } from './errors.ts';
+import { PasskeyError } from './errors.ts';
 import type { RelyingPartyConfig } from './relying-party.ts';
 import {
   filterTransports,
@@ -131,42 +133,58 @@ export async function createAuthenticationOptions(
   });
 }
 
-function toMutable(value: string | readonly string[]): string | string[] {
-  return typeof value === 'string' ? value : [...value];
-}
-
-/** The settings both library calls share. */
-function expectations(config: RelyingPartyConfig): {
-  expectedOrigin: string | string[];
-  expectedRPID: string;
-  requireUserVerification: boolean;
-  expectedTopOrigin?: string | string[];
-} {
+/** The settings both library calls share. The library wants mutable lists. */
+function expectations(config: RelyingPartyConfig) {
+  const { expectedOrigin, expectedTopOrigin } = config;
   return {
-    expectedOrigin: toMutable(config.expectedOrigin),
+    expectedOrigin: [expectedOrigin].flat(),
     expectedRPID: config.rpId,
     requireUserVerification: config.userVerification !== 'preferred',
-    ...(config.expectedTopOrigin !== undefined && {
-      expectedTopOrigin: toMutable(config.expectedTopOrigin),
-    }),
+    ...(expectedTopOrigin !== undefined && { expectedTopOrigin: [expectedTopOrigin].flat() }),
   };
 }
 
 /**
+ * Runs a verification of the library, which throws on every response it refuses. Only a bad setting or stored record is
+ * the server's own fault.
+ *
  * The library refuses a cross-origin iframe only when the browser reports the outer site, which Safari does not. So
  * refuse it here when no outer site is configured.
  */
-function assertNotFramed(config: RelyingPartyConfig, clientData: string): void {
-  if (config.expectedTopOrigin === undefined && decodeClientDataJSON(clientData).crossOrigin) {
-    throw new Error('The ceremony ran in a cross-origin iframe, and expectedTopOrigin is not set');
+async function runVerification<Verification>(
+  config: RelyingPartyConfig,
+  clientData: string,
+  verify: () => Promise<Verification>,
+): Promise<Verification> {
+  try {
+    if (config.expectedTopOrigin === undefined && decodeClientDataJSON(clientData).crossOrigin) {
+      throw new Error(
+        'The ceremony ran in a cross-origin iframe, and expectedTopOrigin is not set',
+      );
+    }
+    return await verify();
+  } catch (error) {
+    throw error instanceof SimpleWebAuthnError && error.code === 'BAD_ARGUMENT'
+      ? error
+      : new PasskeyError('PasskeyVerificationFailed', { cause: error });
   }
 }
 
-/** The library throws on every response it refuses. Only a bad setting or stored record is the server's own fault. */
-function toFailure(error: unknown): unknown {
-  return error instanceof SimpleWebAuthnError && error.code === 'BAD_ARGUMENT'
-    ? error
-    : new PasskeyVerificationFailed({ cause: error });
+/**
+ * The attestation object without its attestation. The options ask for none, so nothing relies on one, and the library would
+ * verify the certificates a client puts in it: hundreds of signature checks, and requests to URLs in those certificates.
+ */
+function withoutAttestation(attestationObject: string): string {
+  const decoded = decodeAttestationObject(isoBase64URL.toBuffer(attestationObject));
+  return isoBase64URL.fromBuffer(
+    isoCBOR.encode(
+      new Map<string, string | Uint8Array | Map<string, string>>([
+        ['fmt', 'none'],
+        ['attStmt', new Map<string, string>()],
+        ['authData', decoded.get('authData')],
+      ]),
+    ),
+  );
 }
 
 /**
@@ -182,34 +200,32 @@ export async function verifyRegistration(
   const userHandle = userHandleFromUserId(input.userId);
   const response = readRegistrationResponse(input.response);
 
-  let verification: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
-  try {
-    assertNotFramed(config, response.response.clientDataJSON);
-    verification = await verifyRegistrationResponse({
+  const verification = await runVerification(config, response.response.clientDataJSON, () =>
+    verifyRegistrationResponse({
       ...expectations(config),
       response: {
         ...response,
         response: {
-          ...response.response,
-          transports: response.response.transports as AuthenticatorTransport[],
+          clientDataJSON: response.response.clientDataJSON,
+          attestationObject: withoutAttestation(response.response.attestationObject),
         },
         clientExtensionResults: {},
       },
       expectedChallenge: input.expectedChallenge,
       supportedAlgorithmIDs: [...supportedAlgorithms],
-    });
-  } catch (error) {
-    throw toFailure(error);
-  }
+    }),
+  );
   if (!verification.verified) {
-    throw new PasskeyVerificationFailed({ cause: new Error('The attestation is not valid') });
+    throw new PasskeyError('PasskeyVerificationFailed', {
+      cause: new Error('The attestation is not valid'),
+    });
   }
 
   const { credential, credentialBackedUp, userVerified } = verification.registrationInfo;
   // The library compares the response's `id` with its `rawId` only, never with the ID inside the authenticator data,
   // which is the one that gets stored.
   if (credential.id !== response.id) {
-    throw new PasskeyVerificationFailed({
+    throw new PasskeyError('PasskeyVerificationFailed', {
       cause: new Error('The credential ID does not match the authenticator data'),
     });
   }
@@ -217,7 +233,7 @@ export async function verifyRegistration(
     credentialId: credential.id,
     publicKey: isoBase64URL.fromBuffer(credential.publicKey),
     counter: credential.counter,
-    transports: filterTransports(credential.transports),
+    transports: response.response.transports ?? [],
     userHandle,
     backedUp: credentialBackedUp,
     userVerified,
@@ -267,25 +283,23 @@ export async function verifyAuthentication(
 
   const { userHandle } = response.response;
   if (passkey.userHandle && userHandle !== undefined && userHandle !== passkey.userHandle) {
-    throw new PasskeyVerificationFailed({
+    throw new PasskeyError('PasskeyVerificationFailed', {
       cause: new Error('The user handle does not belong to the stored passkey'),
     });
   }
 
-  let verification: Awaited<ReturnType<typeof verifyAuthenticationResponse>>;
-  try {
-    assertNotFramed(config, response.response.clientDataJSON);
-    verification = await verifyAuthenticationResponse({
+  const verification = await runVerification(config, response.response.clientDataJSON, () =>
+    verifyAuthenticationResponse({
       ...expectations(config),
       response: { ...response, clientExtensionResults: {} },
       expectedChallenge: input.expectedChallenge,
       credential: { id: passkey.credentialId, publicKey, counter: passkey.counter },
-    });
-  } catch (error) {
-    throw toFailure(error);
-  }
+    }),
+  );
   if (!verification.verified) {
-    throw new PasskeyVerificationFailed({ cause: new Error('The signature is not valid') });
+    throw new PasskeyError('PasskeyVerificationFailed', {
+      cause: new Error('The signature is not valid'),
+    });
   }
 
   const { newCounter, userVerified, credentialBackedUp } = verification.authenticationInfo;

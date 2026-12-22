@@ -180,12 +180,12 @@ test.each(ceremonies)(
 );
 
 const steps = [
-  { step: 'register begin', method: 0, succeeded: false, fallback: 'Could not start registration' },
-  { step: 'register finish', method: 0, succeeded: true, fallback: 'Registration failed' },
-  { step: 'login begin', method: 1, succeeded: false, fallback: 'Login failed' },
-  { step: 'login finish', method: 1, succeeded: true, fallback: 'Verify failed' },
-  { step: 'add begin', method: 2, succeeded: false, fallback: 'Could not start' },
-  { step: 'add finish', method: 2, succeeded: true, fallback: 'Add passkey failed' },
+  { step: 'register begin', method: 0, succeeded: false },
+  { step: 'register finish', method: 0, succeeded: true },
+  { step: 'login begin', method: 1, succeeded: false },
+  { step: 'login finish', method: 1, succeeded: true },
+  { step: 'add begin', method: 2, succeeded: false },
+  { step: 'add finish', method: 2, succeeded: true },
 ];
 
 /** Runs the ceremony of a step with `failure` as the answer to that step, and returns the rejection. */
@@ -225,7 +225,7 @@ test.each(
   const error = await failStep(step, new Response(step.body, { status: 502 }));
 
   expect(error).toBeInstanceOf(PasskeyRequestError);
-  expect(error).toMatchObject({ message: `${step.fallback} (502)`, status: 502 });
+  expect(error).toMatchObject({ message: 'Passkey request failed (502)', status: 502 });
   expect((error as PasskeyRequestError)._tag).toBeUndefined();
 });
 

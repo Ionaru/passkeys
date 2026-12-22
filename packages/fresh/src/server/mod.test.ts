@@ -5,6 +5,7 @@ import * as core from '@ionaru/passkeys/server';
 
 const reExported = [
   'createMemoryChallengeStore',
+  'describeErrorForLog',
   'PasskeyAlreadyRegistered',
   'PasskeyError',
 ] as const;

@@ -246,13 +246,6 @@ export const finishAuthentication = <Success, Failure, Requirements>(
     const { challenge } = yield* takeChallenge(input.challengeId, 'authenticate', (now) => ({
       now,
     }));
-    // Core checks this too, but only after the lookup by `id`.
-    if (response.rawId !== response.id) {
-      return yield* refuse(
-        new PasskeyVerificationFailed(),
-        'The rawId of the response is not its id',
-      );
-    }
     const found = yield* store.findPasskey(response.id);
     if (Option.isNone(found)) {
       return yield* Effect.fail(new PasskeyUnknownCredential());
@@ -381,14 +374,15 @@ export const listPasskeys = (
  * nothing is removed and its failure is returned. `onRemoved` runs last, only when a passkey was removed.
  */
 export const removePasskey = <
-  HookRequirements = never,
   Failure = never,
   RecheckRequirements = never,
+  HookRequirements = never,
 >(
   userId: string,
   credentialId: string,
-  onRemoved?: (removed: RemovedPasskey) => Effect.Effect<void, never, HookRequirements>,
   recheck: Effect.Effect<void, Failure, RecheckRequirements> = Effect.void,
+  onRemoved: (removed: RemovedPasskey) => Effect.Effect<void, never, HookRequirements> = () =>
+    Effect.void,
 ): Effect.Effect<
   void,
   PasskeyUnknownCredential | PasskeyLastCredential | Failure,
@@ -416,9 +410,7 @@ export const removePasskey = <
             outcome,
           );
         }
-        if (onRemoved !== undefined) {
-          yield* onRemoved({ userId, credentialId });
-        }
+        yield* onRemoved({ userId, credentialId });
       }),
     );
   });
