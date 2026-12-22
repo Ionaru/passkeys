@@ -1,6 +1,6 @@
 # Publishes every package whose version is not on JSR yet. Each JSR package must
 # be linked to this GitHub repository in its JSR settings, otherwise the OIDC
-# publish is rejected. The Effect placeholder has "publish": false.
+# publish is rejected.
 name: Release
 
 on:

@@ -2,8 +2,7 @@
 
 pnpm monorepo of WebAuthn passkey libraries (TypeScript 7, Vitest, oxlint/oxfmt, Changesets), published to JSR
 with `deno publish`: `packages/core` (`@ionaru/passkeys`), `packages/effect` (`@ionaru/effect-passkeys`),
-`packages/fresh` (`@ionaru/fresh-passkeys`), `packages/qwik` (`@ionaru/qwik-passkeys`). Core, fresh and qwik are written;
-effect is a placeholder until its code moves here.
+`packages/fresh` (`@ionaru/fresh-passkeys`), `packages/qwik` (`@ionaru/qwik-passkeys`).
 
 ## Naming
 
@@ -45,6 +44,14 @@ effect is a placeholder until its code moves here.
 - `qwik` does the same for Qwik Router v2 (`@qwik.dev/*`, not Qwik 1), as an `onRequest` handler for a plugin file. It has no
   `$` code: Qwik's optimizer skips a plain `.js` file of a package without an error. Code with a `$` would need a
   `*.qwik.ts` file and `@qwik.dev/core` in `dependencies`.
+- `effect` builds on core's verification layer only, with its own storage port, unit of work and eight `HttpApi` endpoints.
+  - Services, tagged errors and schemas are a base constant with a written-out type and a class that extends it, because
+    of `isolatedDeclarations`. `src/test-support/sample-api.ts` shows it for middleware and groups.
+  - Run a function of core through `attempt` (`src/server/attempt.ts`): it turns a `PasskeyError` into the package's own error, logs
+    the reason, and makes everything else a defect.
+  - Effect reads a body without a `Content-Type` as JSON, so every handler with a payload goes through `withContentType`.
+  - `effect/http-api` is unstable. After an Effect release, run the tests with it and with 4.0.0, by an `overrides` entry in a copy
+    of the repo, and update the tested versions in the README.
 - Adapters (`effect`, `fresh`, `qwik`) depend on core through `"@ionaru/passkeys": "workspace:*"`.
 - Source is `.ts` with `.ts` import extensions. Exports point at `./src/*.ts`; there is no build step.
 - Everything exported has an explicit type (`isolatedDeclarations`).
@@ -82,6 +89,4 @@ effect is a placeholder until its code moves here.
   not load together. Move both pins at every Qwik release, and the version under "Tested with" in its README.
 - `nodeModulesDir` stays `none` in the root `deno.json`.
 - Each `deno.json` excludes tests, `test-support/`, `package.json` and `tsconfig*.json` from the published files.
-- The effect placeholder stays off JSR: `"publish": false` in its `deno.json` and `ignore` in `.changeset/config.json`.
-  Remove both when its code moves here. Until then no changeset may name it.
 - Release is manual (`release.yaml`, `workflow_dispatch`). Never run `deno publish` without `--dry-run` locally.

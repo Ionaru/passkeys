@@ -1,14 +1,14 @@
 # passkeys
 
 A pnpm monorepo of TypeScript libraries for WebAuthn passkeys, published to JSR. The core package, the
-Qwik plugin and version 2 of the Fresh plugin are written but not published yet. The Effect package is a placeholder.
+Effect package, the Qwik plugin and version 2 of the Fresh plugin are written but not published yet.
 
 ## Packages
 
 | Directory         | Name                      | Version | Notes                                                  |
 | ----------------- | ------------------------- | ------- | ------------------------------------------------------ |
 | `packages/core`   | `@ionaru/passkeys`        | 0.0.0   | Core: `./api`, `./server`, `./client`, `./testing`.    |
-| `packages/effect` | `@ionaru/effect-passkeys` | 0.0.0   | Effect bindings, depends on core and `effect`.         |
+| `packages/effect` | `@ionaru/effect-passkeys` | 0.0.0   | Effect 4 `HttpApi`, depends on core and `effect`       |
 | `packages/fresh`  | `@ionaru/fresh-passkeys`  | 1.1.0   | Fresh 2.x plugin, depends on core and `@fresh/core`    |
 | `packages/qwik`   | `@ionaru/qwik-passkeys`   | 0.0.0   | Qwik v2 plugin, depends on core and `@qwik.dev/router` |
 
@@ -46,8 +46,7 @@ VS Code does not bundle TypeScript 7 yet. Install the recommended `TypeScriptTea
 ## Publishing
 
 Release is manual: `.github/workflows/release.yaml` runs on `workflow_dispatch` only, and every JSR package must first be
-linked to this repository in its JSR settings. The Effect placeholder is kept out with `"publish": false` in its
-`deno.json` and `ignore` in `.changeset/config.json`. Remove both when the package is ready to publish.
+linked to this repository in its JSR settings.
 The version workflow opens a "Version packages" pull request from the changesets, and never publishes.
 Changesets bumps `package.json` only, and each package's `deno.json` carries its own mandatory version.
 The version workflow runs `pnpm sync` after `changeset version`, so the bumped `package.json` fields reach `deno.json`.

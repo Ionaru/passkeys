@@ -156,7 +156,49 @@
       }
     },
     {
-      "files": ["packages/fresh/src/client/**", "packages/qwik/src/client/**"],
+      "files": ["packages/effect/src/api/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**", "!./**", "!@ionaru/passkeys/api", "!effect", "!effect/http-api"],
+                "message": "The api entry is shared by servers and typed clients: import only effect, effect/http-api, @ionaru/passkeys/api and files below ./."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/effect/src/server/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "../client/**",
+                  "../test-support/**",
+                  "@ionaru/passkeys/client",
+                  "@ionaru/passkeys/testing",
+                  "node:*"
+                ],
+                "message": "The server entry imports no browser, testing or Node code."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/effect/src/client/**",
+        "packages/fresh/src/client/**",
+        "packages/qwik/src/client/**"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",

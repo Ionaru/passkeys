@@ -7,7 +7,7 @@ own users, sessions and database. There is no UI in the package.
 
 It is built on [`@ionaru/passkeys`](https://jsr.io/@ionaru/passkeys), which runs the WebAuthn ceremonies.
 
-**Coming from 1.x?** Read [Upgrading to 2.0](./docs/upgrading-to-2.md). Passkeys that are already registered keep working.
+**Coming from 1.x?** Read [Upgrading to 2.0](/packages/fresh/docs/upgrading-to-2.md). Passkeys that are already registered keep working.
 
 ## Install
 
@@ -42,7 +42,7 @@ passkeyAuth(app, {
 });
 ```
 
-This is a sketch. [Getting started](./docs/getting-started.md) has the complete and safe version.
+This is a sketch. [Getting started](/packages/fresh/docs/getting-started.md) has the complete and safe version.
 
 ## Island
 
@@ -67,12 +67,12 @@ There is no default entry point, so that server code never ends up in a browser 
 
 ## Documentation
 
-- [Getting started](./docs/getting-started.md): a working app, step by step.
-- [Configuration](./docs/configuration.md): every option of `passkeyAuth`.
-- [Storage](./docs/storage-port.md): the two stores you implement, with Deno KV and Drizzle examples.
-- [Client](./docs/client-usage.md): the browser client and its errors.
-- [Troubleshooting](./docs/troubleshooting.md): status codes, symptoms and fixes.
-- [Upgrading to 2.0](./docs/upgrading-to-2.md): from 1.x.
+- [Getting started](/packages/fresh/docs/getting-started.md): a working app, step by step.
+- [Configuration](/packages/fresh/docs/configuration.md): every option of `passkeyAuth`.
+- [Storage](/packages/fresh/docs/storage-port.md): the two stores you implement, with Deno KV and Drizzle examples.
+- [Client](/packages/fresh/docs/client-usage.md): the browser client and its errors.
+- [Troubleshooting](/packages/fresh/docs/troubleshooting.md): status codes, symptoms and fixes.
+- [Upgrading to 2.0](/packages/fresh/docs/upgrading-to-2.md): from 1.x.
 
 ## License
 

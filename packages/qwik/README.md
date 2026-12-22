@@ -56,7 +56,7 @@ Without `noExternal` the dev server does not work: it loads a second copy of Qwi
 ## A complete sign-in
 
 You add these files to your app. The example keeps accounts and sessions in memory, so a restart forgets them.
-[Storage](./docs/storage.md) explains how to use a database instead.
+[Storage](/packages/qwik/docs/storage.md) explains how to use a database instead.
 
 ```
 src/server/session.ts           sessions with a cookie
@@ -423,7 +423,7 @@ to your app:
 
 ## Before you go live
 
-- **Replace the memory store** with your database, see [Storage](./docs/storage.md). `createPasskey` and `updateCounter`
+- **Replace the memory store** with your database, see [Storage](/packages/qwik/docs/storage.md). `createPasskey` and `updateCounter`
   must be atomic there.
 - **Renew the session ID** at every sign-up and sign-in, or an attacker who planted a session ID in the visitor's browser
   shares the session.
@@ -495,7 +495,7 @@ Some other adapters, such as the one for Deno, bundle every package. Their serve
 
 `createMemoryChallengeStore` and the sessions of the example live in one process. A restart signs everybody out and drops
 the sign-ins in progress. With more than one process, or on a platform that starts instances when it needs them, keep
-challenges and sessions in something they share, see [Storage](./docs/storage.md#challengestore).
+challenges and sessions in something they share, see [Storage](/packages/qwik/docs/storage.md#challengestore).
 
 ## Options of `passkeyAuth`
 
