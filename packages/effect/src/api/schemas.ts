@@ -10,25 +10,14 @@ import { Schema } from 'effect';
 /** Room for 1024 bytes, one more than WebAuthn allows, so that a slightly too long ID fails as a verification. */
 export const credentialIdCharacters: number = 1366;
 
-const challengeIdCharacters = 512;
 const passkeyNameCharacters = 100;
 
-const base64UrlPattern = /^[A-Za-z0-9_-]+$/;
-
-const unpairedSurrogatePattern =
-  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-
 /** A non-empty base64url string without padding. */
-const base64UrlSchema = (maximumCharacters: number): Schema.String =>
-  Schema.String.check(
-    Schema.makeFilter(
-      (value: string) => value.length <= maximumCharacters && base64UrlPattern.test(value),
-    ),
-  );
-
-export const challengeIdSchema: Schema.String = base64UrlSchema(challengeIdCharacters);
-
-export const credentialIdSchema: Schema.String = base64UrlSchema(credentialIdCharacters);
+export const credentialIdSchema: Schema.String = Schema.String.check(
+  Schema.makeFilter(
+    (value: string) => value.length <= credentialIdCharacters && /^[A-Za-z0-9_-]+$/.test(value),
+  ),
+);
 
 /** The browser's answer to a registration. Unknown keys are dropped when decoding. */
 export const RegistrationResponseSchema: Schema.Codec<RegistrationResponse> = Schema.Struct({
@@ -65,7 +54,7 @@ export const AuthenticationResponseSchema: Schema.Codec<AuthenticationResponse> 
  */
 const challengeSchema = <Options>(identifier: string): Schema.Codec<PasskeyChallenge<Options>> =>
   Schema.Struct({
-    challengeId: challengeIdSchema,
+    challengeId: Schema.String,
     options: Schema.Any as unknown as Schema.Codec<Options>,
   }).annotate({ identifier });
 
@@ -87,10 +76,7 @@ export type AuthenticationChallenge = PasskeyChallenge<AuthenticationOptions>;
 export const PasskeyNameSchema: Schema.String = Schema.String.check(
   Schema.makeFilter(
     (value: string) =>
-      value.length <= passkeyNameCharacters &&
-      value.trim() !== '' &&
-      !value.includes('\u0000') &&
-      !unpairedSurrogatePattern.test(value),
+      value.length <= passkeyNameCharacters && value.trim() !== '' && !/[\0\p{Cs}]/u.test(value),
   ),
 );
 

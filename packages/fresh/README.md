@@ -27,7 +27,8 @@ passkeyAuth(app, {
   expectedOrigin: 'https://example.com',
   store, // your PasskeyStore
   challenges: createMemoryChallengeStore(), // for one server process
-  getSessionUserId: (state) => state.userId,
+  // Look the session up again: it can have ended since the request came in.
+  getSessionUserId: (state) => database.findSessionUserId(state.sessionId),
   validateUsername: async (username) =>
     (await database.hasUsername(username)) ? 'Username is taken' : null,
   onRegistered: async (verified, state) => {

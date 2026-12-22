@@ -65,7 +65,13 @@ export interface PasskeyGroupLike extends HttpApiGroup.Constraint {
     Readonly<Record<keyof ErasedGroup['endpoints'], HttpApiEndpoint.Constraint>>;
 }
 
-/** The host's part of the endpoints. The types of payloads, answers and errors come from the group's schemas. */
+/**
+ * The host's part of the endpoints. The types of payloads, answers and errors come from the group's schemas.
+ *
+ * For hooks in a constant of their own, write `const hooks = { ... } satisfies PasskeyHooks<typeof Passkeys>`. With
+ * `const hooks: PasskeyHooks<typeof Passkeys>` the compiler forgets which services they need, and the layer requires
+ * `unknown`.
+ */
 export interface PasskeyHooks<Group> {
   /**
    * Says who creates an account, or refuses it. Check everything here, because the client chose the payload. The username

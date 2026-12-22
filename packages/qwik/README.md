@@ -61,7 +61,6 @@ You add these files to your app. The example keeps accounts and sessions in memo
 ```
 src/server/session.ts           sessions with a cookie
 src/server/store.ts             accounts and passkeys
-src/routes/plugin@auth.ts       loads the session of every request
 src/routes/plugin@passkeys.ts   the passkey endpoints
 src/routes/index.tsx            sign-up, sign-in, add passkey and sign-out
 ```
@@ -91,17 +90,10 @@ interface Session {
 
 const sessions = new Map<string, Session>();
 
-/** The signed-in user of this request, or null. */
+/** The signed-in user, or null. Looks the session up at every call, because it can end while a request is under way. */
 export function sessionUserId(event: RequestEventCommon): string | null {
-  return event.sharedMap.get('userId') ?? null;
-}
-
-export function loadSession(event: RequestEventCommon): void {
-  const sessionId = event.cookie.get(cookieName)?.value;
-  const session = sessionId === undefined ? undefined : sessions.get(sessionId);
-  if (session && Date.now() < session.expiresAt) {
-    event.sharedMap.set('userId', session.userId);
-  }
+  const session = sessions.get(event.cookie.get(cookieName)?.value ?? '');
+  return session && Date.now() < session.expiresAt ? session.userId : null;
 }
 
 function forgetSession(event: RequestEventCommon): void {
@@ -116,25 +108,14 @@ export function startSession(event: RequestEventCommon, userId: string): void {
   forgetSession(event);
   const sessionId = crypto.randomUUID();
   sessions.set(sessionId, { userId, expiresAt: Date.now() + sessionTimeToLiveSeconds * 1000 });
-  event.sharedMap.set('userId', userId);
   // Last: a cookie set on `event.cookie` is sent even when something after it throws.
   event.cookie.set(cookieName, sessionId, { ...cookieOptions, maxAge: sessionTimeToLiveSeconds });
 }
 
 export function endSession(event: RequestEventCommon): void {
   forgetSession(event);
-  event.sharedMap.delete('userId');
   event.cookie.set(cookieName, '', { ...cookieOptions, maxAge: 0 });
 }
-```
-
-```ts
-// src/routes/plugin@auth.ts
-import type { RequestHandler } from '@qwik.dev/router';
-
-import { loadSession } from '../server/session';
-
-export const onRequest: RequestHandler = loadSession;
 ```
 
 ### Accounts and passkeys
@@ -382,9 +363,9 @@ server and in the browser, because the path of a request includes the base path.
 
 ### Plugin order
 
-- **The session plugin must sort before `plugin@passkeys.ts`.** Qwik runs the plugin files in the order of their names, and
-  nothing runs after an endpoint has answered. `plugin@auth.ts` works. With the name `plugin@session.ts`, no hook sees a
-  user.
+- **A plugin of yours that loads the session must sort before `plugin@passkeys.ts`.** Qwik runs the plugin files in the
+  order of their names, and nothing runs after an endpoint has answered. `plugin@auth.ts` works. With the name
+  `plugin@session.ts`, no hook sees a user.
 - **No earlier plugin may call `event.parseBody()`.** A body can be read only once, so every `POST` would fail with a 500.
 
 ### Hooks

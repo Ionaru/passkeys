@@ -12,7 +12,6 @@ import {
 import {
   AuthenticationChallengeSchema,
   AuthenticationResponseSchema,
-  challengeIdSchema,
   credentialIdSchema,
   PasskeyNameSchema,
   PasskeySchema,
@@ -23,12 +22,12 @@ import {
 const authenticatePayloadFields: {
   readonly challengeId: Schema.String;
   readonly response: typeof AuthenticationResponseSchema;
-} = { challengeId: challengeIdSchema, response: AuthenticationResponseSchema };
+} = { challengeId: Schema.String, response: AuthenticationResponseSchema };
 
 const registerPayloadFields: {
   readonly challengeId: Schema.String;
   readonly response: typeof RegistrationResponseSchema;
-} = { challengeId: challengeIdSchema, response: RegistrationResponseSchema };
+} = { challengeId: Schema.String, response: RegistrationResponseSchema };
 
 type RegisterFailure =
   | typeof PasskeyChallengeInvalid

@@ -103,6 +103,23 @@ describe('long credential IDs', () => {
   });
 });
 
+describe('a challenge ID that the package never makes', () => {
+  it('is refused like an unknown one', async () => {
+    await withWebApp({}, async (app) => {
+      const credential = await registerAccount(app);
+      const issued = await requestOptions(app, '/v1/auth/authenticate/options');
+      const response = await app.authenticator.authenticate(issued.options, credential);
+
+      const reply = await app.send('POST', '/v1/auth/authenticate', {
+        payload: { challengeId: 'not a UUID', response },
+      });
+
+      expect(reply.status).toBe(400);
+      expect(reply.body).toEqual({ _tag: 'PasskeyChallengeInvalid' });
+    });
+  });
+});
+
 describe.each(payloadEndpoints)('the Content-Type of POST $path', ({ prepare }) => {
   it.each(refusedContentTypes)(
     'answers 415 for $description, runs nothing and keeps the challenge',

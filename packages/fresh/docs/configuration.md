@@ -256,12 +256,14 @@ passkeys: 401 PasskeyVerificationFailed: Unexpected response origin "https://app
 
 ### Errors thrown by your code
 
-A hook or store method may throw Fresh's `HttpError`. Fresh then answers it. Only an `app.onError` that you added **before**
-`passkeyAuth` sees it: a later one does not, and neither does an `_error.tsx`, which arrives with `app.fsRoutes()`. The browser client cannot read a text from Fresh's answer, so to show a message, return
+A hook or store method may throw Fresh's `HttpError`. Fresh then answers it. Only an `app.onError` that you added
+**before** `passkeyAuth` sees it: a later one does not, and neither does an `_error.tsx`, which arrives with
+`app.fsRoutes()`. The browser client cannot read a text from Fresh's answer, so to show a message, return
 `Response.json({ error: 'Your text' }, { status: 403 })` from the hook instead.
 
-`PasskeyAlreadyRegistered` answers 409, see [`onRegistered`](#onregistered). Any error other than these two becomes a
-500 `Internal server error`. Both go to `onError`, not to `app.onError`.
+A `PasskeyError` answers with its own status, such as 409 for `PasskeyAlreadyRegistered`, see
+[`onRegistered`](#onregistered). Any error other than these two becomes a 500 `Internal server error`. Both go to
+`onError`, not to `app.onError`.
 
 ## Endpoints
 

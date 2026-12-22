@@ -45,7 +45,8 @@ const routes = createPasskeyRoutes<Session>({
   expectedOrigin: 'https://example.com',
   store, // your PasskeyStore, see below
   challenges: createMemoryChallengeStore(),
-  getSessionUserId: (session) => session.userId,
+  // Look the session up again: it can have ended since the request came in.
+  getSessionUserId: (session) => database.findSessionUserId(session.id),
   validateUsername: async (username) =>
     (await database.hasUsername(username)) ? 'Username is taken' : null,
   onRegistered: async ({ pendingUserId, username, ...credential }, session) => {
