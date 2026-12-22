@@ -156,6 +156,22 @@
       }
     },
     {
+      "files": ["packages/fresh/src/client/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**", "!./**", "!@ionaru/passkeys/client"],
+                "message": "The browser entry point may only re-export @ionaru/passkeys/client."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["**/*.test.ts", "**/*.test-d.ts"],
       "rules": {
         "no-restricted-imports": "off"

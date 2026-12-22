@@ -17,7 +17,7 @@ export default defineConfig({
           name: 'unit',
           environment: 'node',
           include: ['packages/*/src/**/*.test.ts', 'scripts/**/*.test.ts'],
-          exclude: ['**/*.browser.test.ts', '**/node_modules/**'],
+          exclude: ['packages/fresh/**', '**/*.browser.test.ts', '**/node_modules/**'],
           typecheck: {
             enabled: true,
             include: ['packages/*/src/**/*.test-d.ts'],
@@ -25,6 +25,15 @@ export default defineConfig({
             // every type test passes.
             tsconfig: './tsconfig.typecheck.json',
           },
+        },
+      },
+      {
+        test: {
+          name: 'unit-fresh',
+          environment: 'node',
+          include: ['packages/fresh/src/**/*.test.ts'],
+          exclude: ['**/*.browser.test.ts', '**/node_modules/**'],
+          setupFiles: ['./vitest.setup.fresh.ts'],
         },
       },
       {

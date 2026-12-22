@@ -5,5 +5,5 @@
     "declaration": false,
     "isolatedDeclarations": false
   },
-  "include": ["scripts", "vitest.config.ts"]
+  "include": ["scripts", "vitest.config.ts", "vitest.setup.fresh.ts"]
 }

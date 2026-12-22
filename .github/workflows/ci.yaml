@@ -69,6 +69,7 @@ jobs:
         with:
           deno-version: v2.9.x
       - name: Smoke test
-        run: deno test runtime-tests/
+        # Fresh reads the environment while it loads.
+        run: deno test --allow-env runtime-tests/
       - name: Publish dry run
         run: deno publish --dry-run

@@ -1,7 +1,7 @@
 # passkeys
 
-A pnpm monorepo of TypeScript libraries for WebAuthn passkeys, published to JSR. The core package is written but not
-published yet. The other two are placeholders until their code moves here.
+A pnpm monorepo of TypeScript libraries for WebAuthn passkeys, published to JSR. The core package and
+the Fresh plugin are written but not published yet. The Effect package is a placeholder until its code moves here.
 
 ## Packages
 
@@ -9,7 +9,7 @@ published yet. The other two are placeholders until their code moves here.
 | ----------------- | ------------------------- | ------- | --------------------------------------------------- |
 | `packages/core`   | `@ionaru/passkeys`        | 0.0.0   | Core: `./api`, `./server`, `./client`, `./testing`. |
 | `packages/effect` | `@ionaru/effect-passkeys` | 0.0.0   | Effect bindings, depends on core and `effect`.      |
-| `packages/fresh`  | `@ionaru/fresh-passkeys`  | 1.0.0   | Fresh 2.x plugin, depends on core and `@fresh/core` |
+| `packages/fresh`  | `@ionaru/fresh-passkeys`  | 1.1.0   | Fresh 2.x plugin, depends on core and `@fresh/core` |
 
 ## Stack
 

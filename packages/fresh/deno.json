@@ -1,9 +1,10 @@
 {
   "name": "@ionaru/fresh-passkeys",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "MIT",
   "exports": {
-    ".": "./src/mod.ts"
+    "./server": "./src/server/mod.ts",
+    "./client": "./src/client/mod.ts"
   },
   "publish": {
     "exclude": [

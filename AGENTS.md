@@ -2,8 +2,8 @@
 
 pnpm monorepo of WebAuthn passkey libraries (TypeScript 7, Vitest, oxlint/oxfmt, Changesets), published to JSR
 with `deno publish`: `packages/core` (`@ionaru/passkeys`), `packages/effect` (`@ionaru/effect-passkeys`),
-`packages/fresh` (`@ionaru/fresh-passkeys`). Core is written; effect and fresh are placeholders until their code
-moves here.
+`packages/fresh` (`@ionaru/fresh-passkeys`). Core and fresh are written; effect is a placeholder until its code moves
+here.
 
 ## Naming
 
@@ -21,7 +21,8 @@ moves here.
 - `pnpm check`: format check, lint and typecheck. Run before considering work done.
 - `pnpm fix`: format and apply lint fixes.
 - `pnpm test`: unit, type (`*.test-d.ts`) and browser tests. `pnpm test:unit` skips the browsers.
-- `pnpm test:deno`: Deno smoke test in `runtime-tests/`.
+- `pnpm test:deno`: Deno smoke test in `runtime-tests/`. Needs `--allow-env`, because Fresh reads the environment while
+  it loads.
 - `pnpm publish:dry-run`: `deno publish --dry-run` for every package.
 - `pnpm changeset`: add a changeset for a user-facing change.
 - `pnpm sync`: copy name, version, license and exports from each `package.json` into its `deno.json`. `pnpm sync:check` only checks (part of `pnpm check`).
@@ -39,6 +40,8 @@ moves here.
 - `core`'s server has two layers: `verification.ts` and `checkChallenge` know no storage or clock (the Effect adapter
   builds on those), and `ceremonies.ts` and `routes.ts` add storage and HTTP.
 - An error's own message never reaches a client. `routes.ts` has the fixed text for every tag.
+- `fresh` only mounts core's routes on a Fresh app and re-exports what a host needs. Behaviour belongs in core. Its
+  `./client` may only re-export `@ionaru/passkeys/client` (lint).
 - Adapters (`effect`, `fresh`) depend on core through `"@ionaru/passkeys": "workspace:*"`.
 - Source is `.ts` with `.ts` import extensions. Exports point at `./src/*.ts`; there is no build step.
 - Everything exported has an explicit type (`isolatedDeclarations`).
@@ -53,6 +56,8 @@ moves here.
   the browser's own rules with Chromium's.
 - Test helpers and fixtures go in a `test-support/` directory below `src/`. It is never published, and
   `deno publish` fails when published code imports from it.
+- Tests of `fresh` run a real Fresh `App` in their own Vitest project, `unit-fresh`: `vitest.setup.fresh.ts` stubs the
+  `Deno.env` that Fresh reads while it loads.
 - `runtime-tests/` holds the Deno smoke test, using `Deno.test` and `node:assert`.
 - Vitest's typecheck project uses the explicit `tsconfig.typecheck.json`. Without one it checks no file.
 
