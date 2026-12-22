@@ -40,8 +40,14 @@ export interface PasskeyRoutesOptions<HostContext>
    * Runs when a registration starts and again when it finishes. Refuse a taken name here: that comes before the prompt,
    * so no unusable passkey stays behind on the device. Someone can take the name in between, so the account's insert must
    * refuse it as well.
+   *
+   * `context` tells who is asking. Anyone can start a sign-up, also someone who is signed in: they get a second account
+   * and `onRegistered` switches their session to it. Return a text to refuse that.
    */
-  readonly validateUsername?: (username: string) => MaybePromise<string | null>;
+  readonly validateUsername?: (
+    username: string,
+    context: HostContext,
+  ) => MaybePromise<string | null>;
   /** The signed-in user, or null. Only the endpoints that add a passkey ask for it. */
   readonly getSessionUserId: (context: HostContext) => MaybePromise<string | null>;
   /**
@@ -244,7 +250,7 @@ export function createPasskeyRoutes<HostContext>(
   });
 
   /** Returns the name to register. The host must judge exactly that one, so the spaces go first. */
-  const readUsername = async (input: string): Promise<string> => {
+  const readUsername = async (input: string, context: HostContext): Promise<string> => {
     const username = input.trim();
     if (username === '') {
       throw new RejectedInput('Username is required');
@@ -252,7 +258,7 @@ export function createPasskeyRoutes<HostContext>(
     if (username.length > passkeyLimits.usernameCharacters) {
       throw new RejectedInput('Username is too long');
     }
-    const objection = await options.validateUsername?.(username);
+    const objection = await options.validateUsername?.(username, context);
     if (objection) {
       throw new RejectedInput(objection);
     }
@@ -268,8 +274,11 @@ export function createPasskeyRoutes<HostContext>(
   };
 
   return [
-    route('GET', paths.register, registrationFailureTexts, async (request) => {
-      const username = await readUsername(new URL(request.url).searchParams.get('username') ?? '');
+    route('GET', paths.register, registrationFailureTexts, async (request, context) => {
+      const username = await readUsername(
+        new URL(request.url).searchParams.get('username') ?? '',
+        context,
+      );
       return answer(await ceremonies.beginRegistration({ userId: crypto.randomUUID(), username }));
     }),
 
@@ -279,7 +288,7 @@ export function createPasskeyRoutes<HostContext>(
       if (!finishFields || typeof fields['username'] !== 'string') {
         throw new RejectedInput('challengeId, username, and credential are required');
       }
-      const username = await readUsername(fields['username']);
+      const username = await readUsername(fields['username'], context);
       const verified = await ceremonies.finishRegistration({
         ...finishFields,
         ...(await originFor(request)),

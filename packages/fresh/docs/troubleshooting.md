@@ -101,8 +101,8 @@ from `onAuthenticated`.
 
 ## A thrown `HttpError` answers 500
 
-Your app and this package load two copies of Fresh, so the package does not recognise your `HttpError`. Use a Fresh
-version that matches `^2.3.3`, so that there is one copy.
+Your app and this package load two copies of Fresh, so the package does not recognise your `HttpError`. Use Fresh 2.0.0
+or a later 2.x version, so that there is one copy.
 
 ## 404 `PasskeyUnknownCredential`
 

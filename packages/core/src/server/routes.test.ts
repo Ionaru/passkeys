@@ -221,10 +221,23 @@ test.each([' admin', 'admin ', '\u00A0admin\t'])(
     );
 
     expect(reply).toEqual(libraryReply(400, { error: 'That name is taken' }));
-    expect(validateUsername).toHaveBeenCalledExactlyOnceWith('admin');
+    expect(validateUsername).toHaveBeenCalledExactlyOnceWith('admin', { sessionUserId: null });
     expect(client.savedChallenges).toEqual([]);
   },
 );
+
+test('validateUsername can refuse a sign-up by someone who is signed in, before the prompt', async () => {
+  const client = createRouteClient({
+    validateUsername: (_username, context) =>
+      context.sessionUserId === null ? null : 'You are already signed in',
+  });
+
+  const refused = await readReply(await client.send(registerRequest('ada'), sessionUser));
+
+  expect(refused).toEqual(libraryReply(400, { error: 'You are already signed in' }));
+  expect(client.savedChallenges).toEqual([]);
+  expect((await client.send(registerRequest('ada'))).status).toBe(200);
+});
 
 test('spaces around a username do not count towards its length', async () => {
   const client = createRouteClient();

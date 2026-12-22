@@ -15,7 +15,10 @@ export interface PasskeyPaths {
 
 /** Where the ceremony endpoints live. Give the server and the browser client the same values. */
 export interface PasskeyEndpointConfig {
-  /** Prefix of every endpoint, starting with a slash, or empty for the root. Defaults to `/api/auth`. */
+  /**
+   * Prefix of every endpoint, starting with a slash, or empty for the root. Written as in a URL, so `/caf%C3%A9` for
+   * `/café`. Defaults to `/api/auth`.
+   */
   readonly basePath?: string;
   /** Overrides the last part of single endpoints, each starting with a slash. Defaults: `/register`, `/add-passkey` and `/authenticate`. */
   readonly paths?: Partial<PasskeyPaths>;
@@ -40,7 +43,7 @@ const defaultPaths: PasskeyPaths = {
 /** Browsers read `//name` and `/\name` as another host, also when a tab or line break stands in between. */
 const absolutePathPattern = /^\/(?![/\\])\S*$/;
 
-/** The full path of each endpoint. Throws a `TypeError` for a path that is not on this site. */
+/** The full path of each endpoint. Throws a `TypeError` for a path that is not on this site or that no request can have. */
 export function resolvePaths(config: PasskeyEndpointConfig): PasskeyPaths {
   const base = (config.basePath ?? defaultBasePath).replace(/\/+$/, '');
   const resolve = (endpoint: keyof PasskeyPaths): string => {
@@ -49,6 +52,13 @@ export function resolvePaths(config: PasskeyEndpointConfig): PasskeyPaths {
     if ((ending !== '' && !ending.startsWith('/')) || !absolutePathPattern.test(path)) {
       throw new TypeError(
         `passkeys: basePath and the ${endpoint} path must each start with one slash, got "${path}"`,
+      );
+    }
+    // A request has its path encoded and without `..`, and nothing after `?` or `#`.
+    const requested = new URL(path, 'http://localhost').pathname;
+    if (requested !== path) {
+      throw new TypeError(
+        `passkeys: the ${endpoint} path "${path}" is "${requested}" in a request, so it would never match`,
       );
     }
     return path;

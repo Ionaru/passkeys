@@ -28,6 +28,10 @@ test('the State of the app is inferred in every hook', () => {
       expectTypeOf(state).toEqualTypeOf<State>();
       return state.userId;
     },
+    validateUsername: (_username, state) => {
+      expectTypeOf(state).toEqualTypeOf<State>();
+      return null;
+    },
     onRegistered: (_verified, state) => {
       expectTypeOf(state).toEqualTypeOf<State>();
       return new Response();

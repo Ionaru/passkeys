@@ -81,3 +81,25 @@ test.each([
 test('resolvePaths puts an endpoint at the base path itself for an empty path', () => {
   expect(resolvePaths({ paths: { register: '' } }).register).toBe('/api/auth');
 });
+
+test.each([
+  { basePath: '/más/auth', written: '/m%C3%A1s/auth/register' },
+  { basePath: '/a"b', written: '/a%22b/register' },
+  { basePath: '/one/../two', written: '/two/register' },
+  { basePath: '/one/%2E%2E/two', written: '/two/register' },
+  { basePath: '/one?two', written: '/one' },
+  { basePath: '/one#two', written: '/one' },
+])('a base path that no request can have is refused: $basePath', ({ basePath, written }) => {
+  expect(() => resolvePaths({ basePath })).toThrow(
+    new TypeError(
+      `passkeys: the register path "${basePath}/register" is "${written}" in a request, so it would never match`,
+    ),
+  );
+});
+
+test.each(['/m%C3%A1s/auth', '/a%20b', '/a|b', '/~user/auth.v1'])(
+  'a base path that is written as in a request is accepted: %s',
+  (basePath) => {
+    expect(resolvePaths({ basePath }).register).toBe(`${basePath}/register`);
+  },
+);

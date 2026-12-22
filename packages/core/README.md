@@ -114,6 +114,8 @@ twice. A ceremony that is never finished leaves its entry behind, so delete entr
   - Refuse a taken name in `validateUsername`. It runs before the prompt, so no unusable passkey stays on the device.
   - Let a unique column refuse it as well, for two sign-ups at the same moment.
   - Never look an account up by that name in `onRegistered`: anyone could add their passkey to it.
+  - Anyone can start a sign-up, also someone who is signed in. To refuse that, return a text from
+    `validateUsername(username, context)` when the context has a user.
   - Only blank names and the length are checked. Refuse invisible characters yourself, and compare names in a normalised
     form.
 - **List your origins.** `expectedOrigin` takes one origin, a list, or a function. The function must not return anything it

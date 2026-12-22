@@ -221,7 +221,7 @@ importers:
         specifier: workspace:*
         version: link:../core
       fresh:
-        specifier: jsr:@fresh/core@^2.3.3
+        specifier: jsr:@fresh/core@^2.0.0
         version: '@jsr/fresh__core@2.3.3'
 
 packages:

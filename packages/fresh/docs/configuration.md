@@ -177,6 +177,13 @@ Only the length and blanks are checked for you. Refuse invisible and control cha
 It runs when a sign-up starts and again when it finishes. Refuse taken names here: that is before the prompt, so no
 unusable passkey stays behind on the device.
 
+The second argument is the state of the request, as in the other hooks. A signed-in visitor can sign up too: they get a
+second account, and `onRegistered` switches their session to it. To refuse that:
+
+```ts
+validateUsername: (username, state) => (state.userId ? 'You are already signed in' : null),
+```
+
 ### `userVerification`
 
 `'required'` asks for a fingerprint, face or PIN and refuses a passkey that did not do that.

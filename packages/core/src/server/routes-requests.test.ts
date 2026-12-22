@@ -176,7 +176,20 @@ test('Security: validateUsername judges the trimmed name when a registration fin
   });
 
   expect(response.status).toBe(201);
-  expect(validateUsername).toHaveBeenCalledExactlyOnceWith('ada');
+  expect(validateUsername).toHaveBeenCalledExactlyOnceWith('ada', { sessionUserId: null });
+});
+
+test('validateUsername gets the context when a registration finishes', async () => {
+  const client = createRouteClient({
+    validateUsername: (_username, context) =>
+      context.sessionUserId === null ? null : 'You are already signed in',
+  });
+  const prepared = await client.prepareRegistration();
+
+  const refused = await readReply(await client.finish({ ...prepared, sessionUserId: 'user-2' }));
+
+  expect(refused).toEqual(libraryReply(400, { error: 'You are already signed in' }));
+  expect((await client.finish(prepared)).status).toBe(201);
 });
 
 test.each(endpoints)(
