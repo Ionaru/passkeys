@@ -1,6 +1,8 @@
 import type { CreatePasskeyResult, NewPasskey } from '@ionaru/passkeys/server';
 import { Context, type Effect, type Option } from 'effect';
 
+// Built on core's `NewPasskey`, not its `StoredPasskey`: that one allows null `transports`, has no `backedUp`, and has a
+// `userHandle`, which this package derives from the user ID.
 /**
  * A passkey as the host stores it. Return `counter` as a number, because some SQL drivers give a `BIGINT` as a string.
  */
