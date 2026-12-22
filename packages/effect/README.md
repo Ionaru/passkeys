@@ -2,4 +2,4 @@
 
 Effect bindings for `@ionaru/passkeys`.
 
-This package is a placeholder. The real implementation is not migrated yet.
+This package is a placeholder: it only exports one constant and is not published.

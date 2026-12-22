@@ -9,8 +9,8 @@ export interface StoredPasskey {
   /** The public key in COSE format, base64url. */
   readonly publicKey: string;
   /**
-   * The signature counter, an unsigned 32-bit number: store it in a 64-bit column. Return it as a number, because some SQL
-   * drivers give a `BIGINT` as a string.
+   * The signature counter, an unsigned 32-bit number: a signed 32-bit integer is too small for it. Return it as a number,
+   * because some SQL drivers give a `BIGINT` as a string.
    */
   readonly counter: number;
   /** How the browser can reach the authenticator. Null when unknown. */

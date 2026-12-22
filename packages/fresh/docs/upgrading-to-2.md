@@ -6,8 +6,8 @@
 Upgrade from 1.1.0. If you are on 1.0.0 or an older prerelease, know that those have known security problems:
 [GHSA-mjc9-92hv-w66j](https://github.com/Ionaru/fresh-passkeys/security/advisories/GHSA-mjc9-92hv-w66j),
 [GHSA-j54w-fw6r-mcf4](https://github.com/Ionaru/fresh-passkeys/security/advisories/GHSA-j54w-fw6r-mcf4) and
-[GHSA-c5g5-v67x-v27x](https://github.com/Ionaru/fresh-passkeys/security/advisories/GHSA-c5g5-v67x-v27x). The fixes are in
-2.0. If your store could overwrite a passkey, follow the first advisory and check for replaced passkeys.
+[GHSA-c5g5-v67x-v27x](https://github.com/Ionaru/fresh-passkeys/security/advisories/GHSA-c5g5-v67x-v27x). 1.1.0 and
+2.0 have the fixes. If your store could overwrite a passkey, follow the first advisory and check for replaced passkeys.
 
 ## What happens to your users
 
@@ -343,7 +343,7 @@ the account, the name and the passkey together, and refuses a taken name. Call `
 | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | The browser is asked to require user verification.                                                                      | Users of authenticators without a PIN or biometrics: they fail in the browser.          | Set `userVerification: 'preferred'` only if you ask for a second factor.                  |
 | Ceremonies in an iframe of another site are refused.                                                                    | Sites that are embedded.                                                                | Set `expectedTopOrigin`.                                                                  |
-| `validateUsername` gets the name without surrounding spaces, and the state. It may be async.                            | Rules that count spaces.                                                                | Check your rules. Refuse taken names here.                                                |
+| `validateUsername` gets the name without surrounding spaces, and the state. It may be async.                            | Rules that count spaces.                                                                | Check your rules. When names must be unique, refuse taken ones here.                      |
 | Usernames are limited to 256 characters.                                                                                | Longer names.                                                                           | Nothing to do, usually.                                                                   |
 | `basePath` starts with one slash or is empty. Every entry of `paths` starts with a slash. Both are written as in a URL. | A full URL, a relative path, or a path with characters such as `é`, also in the client. | Use a path such as `/caf%C3%A9`: `passkeyAuth` and `createPasskeyClient` throw otherwise. |
 | An IP address as `rpId` is refused.                                                                                     | Such a setup never worked in browsers.                                                  | Use a host name.                                                                          |

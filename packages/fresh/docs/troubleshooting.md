@@ -45,7 +45,8 @@ Other causes that the log names:
 
 - `The ceremony ran in a cross-origin iframe`: see [`expectedTopOrigin`](./configuration.md#expectedtoporigin).
 - `Unexpected RP ID hash`: the passkey was made for another `rpId`.
-- `User verification was required`: the authenticator did not verify the user. See
+- `User verification was required` (sign-up) or `User verification required` (sign-in): the authenticator did not verify
+  the user. See
   [`userVerification`](./configuration.md#userverification).
 - `Response counter value ... was lower than expected`: the signature counter did not go up, which can mean a cloned
   authenticator. A counter that stays 0 is fine.
@@ -53,8 +54,8 @@ Other causes that the log names:
   removed, `findPasskey` reads old data, or `updateCounter` answers `false` when nothing changed. A counter of 0 that
   stays 0 is valid and must answer `true`.
 
-An `updateCounter` that answers `true` without writing causes no error, but silently turns off the detection of cloned
-authenticators.
+An `updateCounter` that answers `true` for a changed counter without writing it causes no error, but silently turns off the
+detection of cloned authenticators.
 
 ## `passkeyAuth` throws at startup
 
@@ -107,7 +108,8 @@ or a later 2.x version, so that there is one copy.
 ## 404 `PasskeyUnknownCredential`
 
 The passkey is on the device but not in your store, for example after you removed it, or after a sign-up that failed
-after the prompt. Remove it on the device, and refuse taken usernames in `validateUsername`, which runs before the prompt.
+after the prompt. Remove it on the device. When usernames must be unique, refuse taken ones in `validateUsername`, which runs before
+the prompt.
 
 ## 409 `Credential already registered`
 

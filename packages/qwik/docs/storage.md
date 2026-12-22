@@ -1,14 +1,82 @@
-# Storage with Drizzle and PostgreSQL
+# Storage
 
-This replaces the memory store of the [README](../README.md) with a database. It has the same `createAccount` and
-`hasUsername`, so `plugin@passkeys.ts` changes in one line.
+You implement two interfaces on your own database, whichever that is. One object may implement both.
+
+```ts
+import type { ChallengeStore, PasskeyStore } from '@ionaru/qwik-passkeys/server';
+```
+
+Every method may return a value or a promise. The [example](#example-drizzle-and-postgresql) at the end implements both.
+
+## `PasskeyStore`
+
+| Method                                        | Returns                      | What it must do                               |
+| --------------------------------------------- | ---------------------------- | --------------------------------------------- |
+| `findPasskey(credentialId)`                   | `StoredPasskey \| null`      | The passkey with this exact ID, of any user   |
+| `listPasskeys(userId)`                        | `readonly StoredPasskey[]`   | All passkeys of one user                      |
+| `createPasskey(passkey)`                      | `'created'` or `'duplicate'` | Insert, never overwrite                       |
+| `updateCounter(credentialId, expected, next)` | `boolean`                    | Set the counter only while it is `expected`   |
+| `findUsername(userId)`                        | `string \| null`             | The name to show when the user adds a passkey |
+| `hasAnyPasskeys()` (optional)                 | `boolean`                    | Whether any passkey exists                    |
+
+- **`findPasskey`** compares the ID with its exact case. Some databases need a binary collation for that. It reads the latest
+  data: a replica that lags can let a duplicate through or refuse a valid sign-in.
+- **`createPasskey`** is one atomic step, such as an insert on a unique column. It answers `'duplicate'`, and changes nothing,
+  when **any** user has this credential ID. The browser chooses the ID, so an overwrite would give someone else's account
+  away.
+- **`updateCounter`** compares and writes in one atomic step, or two sign-ins could both use one counter. It answers `true`
+  when a passkey matched, also when the counter stays the same: synced passkeys always report 0. Some databases count
+  changed rows only and would answer `false` then, which refuses the sign-in.
+- **`hasAnyPasskeys`** makes a sign-in on an empty site answer 404 instead of showing a prompt that cannot work. It runs at
+  the start of every sign-in.
+
+`createPasskey` receives a `NewPasskey`. Keep at least the fields of `StoredPasskey`:
+
+| Field          | Type                        | Note                                                                                             |
+| -------------- | --------------------------- | ------------------------------------------------------------------------------------------------ |
+| `userId`       | `string`                    | 1 to 64 bytes. It becomes the user handle, so no personal details.                               |
+| `credentialId` | `string`                    | base64url, up to 1364 characters, case-sensitive                                                 |
+| `publicKey`    | `string`                    | COSE key, base64url                                                                              |
+| `counter`      | `number`                    | Unsigned 32-bit: too large for a signed 32-bit column. Must come back as a number, not a string. |
+| `transports`   | `readonly string[] \| null` | An array, not a JSON text. Null when unknown.                                                    |
+| `userHandle`   | `string \| null`, optional  | A sign-in compares it with the handle of the passkey. Null or absent skips that check.           |
+
+## `ChallengeStore`
+
+| Method                              | Returns                  | What it must do                    |
+| ----------------------------------- | ------------------------ | ---------------------------------- |
+| `saveChallenge(challengeId, entry)` | nothing                  | Keep the entry until it expires    |
+| `takeChallenge(challengeId)`        | `ChallengeEntry \| null` | Remove the entry **and** return it |
+
+- **`takeChallenge`** is one atomic step, so that a challenge works only once. The package checks the expiry itself.
+- A ceremony that is never finished leaves its entry behind. Delete entries after `expiresAt`.
+- An entry is plain JSON. Save and return all of it, with `expiresAt` as a number.
+- The ID comes from the client, so give challenges a table or key prefix of their own.
+
+For one server process, `createMemoryChallengeStore()` does all of this. With more than one, a sign-in can start on one
+process and finish on another, so they need a store that they share.
+
+## Accounts
+
+The interfaces have no method that creates an account: that is your own code in `onRegistered`.
+
+- Store the account and its first passkey in one transaction, or neither.
+- That passkey follows the rule of `createPasskey`. When its ID exists, roll back and throw `PasskeyAlreadyRegistered`,
+  which answers 409.
+- Start the session after the commit, never inside the transaction. A cookie that is set on `event.cookie` is sent even
+  when the commit then fails, and the visitor would be signed in to an account that does not exist.
+- When names must be unique, a unique column must refuse a taken one.
+
+## Example: Drizzle and PostgreSQL
+
+This replaces the memory store of the [README](../README.md). It has the same `createAccount` and `hasUsername`, and keeps
+the challenges too.
 
 ```sh
 npm install drizzle-orm postgres
-npm install --save-dev drizzle-kit
 ```
 
-## Tables
+### Tables
 
 ```ts
 // src/server/schema.ts
@@ -50,9 +118,9 @@ export const challenges = pgTable(
 );
 ```
 
-Create the tables with your migration tool, for example drizzle-kit.
+Create the tables with your migration tool.
 
-## The connection
+### The connection
 
 ```ts
 // src/server/database.ts
@@ -63,7 +131,7 @@ import postgres from 'postgres';
 export const database = drizzle(postgres(process.env['DATABASE_URL'] ?? ''));
 ```
 
-## The store
+### The store
 
 This file replaces `src/server/store.ts`.
 
@@ -187,7 +255,7 @@ class DrizzleStore implements PasskeyStore, ChallengeStore {
 export const store = new DrizzleStore();
 ```
 
-## The plugin
+### The plugin
 
 In `src/routes/plugin@passkeys.ts`, keep the challenges in the database too, and remove the import of
 `createMemoryChallengeStore`:
@@ -196,40 +264,6 @@ In `src/routes/plugin@passkeys.ts`, keep the challenges in the database too, and
   challenges: store,
 ```
 
-With one server process you may keep `createMemoryChallengeStore()`. With more than one, a sign-in can start on one
-process and finish on another, so they need this table.
-
-`onRegistered` stays as it is. Its order matters: `createAccount` returns after the commit, and only then comes the session
-cookie.
-
-```ts
-  onRegistered: async ({ pendingUserId, username, ...credential }, event) => {
-    const outcome = await store.createAccount(username, { userId: pendingUserId, ...credential });
-    if (outcome === 'username-taken') {
-      return Response.json({ error: 'Username is taken' }, { status: 409 });
-    }
-    startSession(event, pendingUserId);
-    return Response.json({ userId: pendingUserId }, { status: 201 });
-  },
-```
-
-Do not start the session inside the transaction. A cookie that is set on `event.cookie` is sent even when the commit
-then fails, and the visitor would be signed in to an account that does not exist.
+`onRegistered` stays as it is: `createAccount` returns after the commit, and only then comes the session cookie.
 
 The sessions of the README are still in memory. With more than one process, keep them in the database as well.
-
-## Shared names
-
-When two accounts may have the same name, remove `.unique()` from `usernameKey`, remove `hasUsername`, and let
-`createAccount` insert the user without `onConflictDoNothing`. See [Usernames](../README.md#usernames).
-
-## Another database
-
-- `createPasskey` is one atomic insert that never overwrites. The credential ID is unique over all users.
-- `updateCounter` compares and writes in one atomic step. It answers `true` when a passkey matched, also when the counter
-  stays the same: synced passkeys always report 0. Some databases count changed rows only.
-- Credential IDs are compared with their exact case. On MySQL, use a binary collation.
-- Store `userHandle` and return it from `findPasskey`. A sign-in compares it with the one the passkey sends, and skips
-  that check when nothing is stored.
-- `counter` and `expiresAt` come back as numbers.
-- `takeChallenge` removes and returns in one atomic step.

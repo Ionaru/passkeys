@@ -410,8 +410,8 @@ In production, set `ORIGIN` to the public `https` address. Without it every cere
 ## Before you go live
 
 - **Use real storage.** See [storage-port.md](./storage-port.md). The account and its first passkey belong in one
-  transaction, and a unique column must refuse a taken username, because two sign-ups can pass `validateUsername` at the
-  same moment.
+  transaction. When usernames must be unique, as in this example, a unique column must refuse a taken one, because two
+  sign-ups can pass `validateUsername` at the same moment.
 - **Keep sessions where all your servers can read them.** The memory store for challenges also works for one process
   only.
 - **Limit the request rate** of the endpoints, so that one client cannot fill your storage with challenges.

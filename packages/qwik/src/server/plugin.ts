@@ -16,8 +16,9 @@ import type {
 export type PasskeyConfig = Omit<PasskeyRoutesOptions<RequestEventCommon>, 'rethrow'>;
 
 /**
- * The passkey endpoints of a Qwik Router app. Export the result as `onRequest` from `src/routes/plugin@passkeys.ts`.
- * Plugins run in the order of their file names, so the one that loads the session must sort before it.
+ * The passkey endpoints of a Qwik Router app. Export the result as `onRequest` from a server plugin file, such as
+ * `src/routes/plugin@passkeys.ts`. Plugins run in the order of their file names, so the one that loads the session must
+ * sort before it.
  *
  * What a hook throws with `event.redirect` or `event.error` goes to Qwik Router, which answers it as anywhere else. Throws
  * a `TypeError` when a setting can never work.

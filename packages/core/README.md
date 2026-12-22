@@ -6,13 +6,13 @@ The library runs the ceremonies: it creates challenges, verifies what the browse
 Your application keeps its own users, sessions and database. There is no UI in it.
 
 For Fresh, use [`@ionaru/fresh-passkeys`](https://jsr.io/@ionaru/fresh-passkeys). For Qwik v2, use
-[`@ionaru/qwik-passkeys`](https://jsr.io/@ionaru/qwik-passkeys). For Effect, use
-[`@ionaru/effect-passkeys`](https://jsr.io/@ionaru/effect-passkeys).
+[`@ionaru/qwik-passkeys`](https://jsr.io/@ionaru/qwik-passkeys).
 
 ## Install
 
 ```sh
 deno add jsr:@ionaru/passkeys
+npx jsr add @ionaru/passkeys
 pnpm add jsr:@ionaru/passkeys
 ```
 
@@ -28,6 +28,8 @@ There is no default entry point, so that server code never ends up in a browser 
 | `@ionaru/passkeys/testing` | tests     | A software authenticator with real keys and signatures              |
 
 ## Server
+
+An example for a site where usernames are unique. `store`, `database` and `Session` stand for your own code.
 
 ```ts
 import {
@@ -67,7 +69,8 @@ const routes = createPasskeyRoutes<Session>({
 ```
 
 Each route has a `method`, a `path` and a `handle(request, context)` that returns a `Response`. Mount them in your router,
-after whatever loads the session. The context is yours: the hooks receive what you pass to `handle`.
+after whatever loads the session and before anything that reads the request body. The context is yours: the hooks receive
+what you pass to `handle`.
 
 ```ts
 for (const { method, path, handle } of routes) {
@@ -112,13 +115,13 @@ twice. A ceremony that is never finished leaves its entry behind, so delete entr
 - **Renew the session ID** when someone signs up or signs in. Otherwise an attacker who planted a session ID in the
   visitor's browser shares their session.
 - **Usernames are not checked for being free.** The client chooses the name.
-  - Refuse a taken name in `validateUsername`. It runs before the prompt, so no unusable passkey stays on the device.
-  - Let a unique column refuse it as well, for two sign-ups at the same moment.
+  - When names must be unique, refuse a taken one in `validateUsername`. It runs before the prompt, so no unusable passkey
+    stays on the device. Let a unique column refuse it as well, for two sign-ups at the same moment.
   - Never look an account up by that name in `onRegistered`: anyone could add their passkey to it.
   - Anyone can start a sign-up, also someone who is signed in. To refuse that, return a text from
     `validateUsername(username, context)` when the context has a user.
-  - Only blank names and the length are checked. Refuse invisible characters yourself, and compare names in a normalised
-    form.
+  - Only blank names and the length are checked. When names are shown to others, refuse invisible characters yourself. When
+    names must be unique, compare them in a normalised form.
 - **List your origins.** `expectedOrigin` takes one origin, a list, or a function. The function must not return anything it
   read from the request, because the caller controls that. Use the request only to choose from a fixed list.
 - **Finish requests must be `application/json`** and at most 64 KB. A form on another site cannot send that, which keeps
@@ -181,7 +184,9 @@ try {
 
 An answer from the server that is not OK rejects with `PasskeyRequestError`, which has the `status` and the `_tag`. A failed
 prompt rejects with the browser's own error, and `toPasskeyFailure` turns that into one of five causes. A browser without
-passkeys rejects as `unsupported` before anything is sent. With your own transport, use `createPasskey` and `usePasskey`: they run the prompt and never reject.
+passkeys rejects as `unsupported` before anything is sent. The client only
+calls endpoints on the page's own origin. For another origin, or with your own transport, use `createPasskey` and
+`usePasskey`: they run the prompt and never reject.
 
 ## Tests
 

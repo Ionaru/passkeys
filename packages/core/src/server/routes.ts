@@ -37,9 +37,9 @@ export interface PasskeyRoutesOptions<HostContext>
    * be registered: without the spaces around it, and at most 256 characters. Nothing else is checked, so refuse control and
    * invisible characters here if names are shown to others.
    *
-   * Runs when a registration starts and again when it finishes. Refuse a taken name here: that comes before the prompt,
-   * so no unusable passkey stays behind on the device. Someone can take the name in between, so the account's insert must
-   * refuse it as well.
+   * Runs when a registration starts and again when it finishes. When names must be unique, refuse a taken one here: that
+   * comes before the prompt, so no unusable passkey stays behind on the device. Someone can take the name in between, so
+   * the account's insert must refuse it as well.
    *
    * `context` tells who is asking. Anyone can start a sign-up, also someone who is signed in: they get a second account
    * and `onRegistered` switches their session to it. Return a text to refuse that.

@@ -135,7 +135,7 @@ The rules:
 - Store the account and the passkey in one transaction, or neither.
 - The passkey insert must never overwrite. When the credential ID exists, roll back, start no session and
   `throw new PasskeyAlreadyRegistered()`. That answers 409.
-- A unique column must refuse a taken username.
+- When usernames must be unique, a unique column must refuse a taken one.
 - Start a **new** session ID, so that an ID that someone planted in the browser before is worthless.
 - Answer with JSON that has `userId`. The client resolves with it.
 
@@ -171,11 +171,11 @@ validateUsername: async (username) =>
 Return `null` to accept, or a text for the user. It may be async. It gets the name without the spaces around it, at most
 256 characters. Blank names are refused before it runs.
 
-Only the length and blanks are checked for you. Refuse invisible and control characters, and compare names in one form
-(for example NFKC and lower case), so that two names cannot look alike.
+Only the length and blanks are checked for you. When names are shown to others, refuse invisible and control characters.
+When names must be unique, compare them in one form (for example NFKC and lower case), so that two names cannot look alike.
 
-It runs when a sign-up starts and again when it finishes. Refuse taken names here: that is before the prompt, so no
-unusable passkey stays behind on the device.
+It runs when a sign-up starts and again when it finishes. When names must be unique, refuse taken ones here: that is before
+the prompt, so no unusable passkey stays behind on the device.
 
 The second argument is the state of the request, as in the other hooks. A signed-in visitor can sign up too: they get a
 second account, and `onRegistered` switches their session to it. To refuse that:

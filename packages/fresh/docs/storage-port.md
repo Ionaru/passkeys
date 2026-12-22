@@ -1,6 +1,7 @@
 # Storage
 
-You implement two interfaces on your own database. One object may implement both.
+You implement two interfaces on your own database, whichever that is. One object may implement both. There are examples for
+[Deno KV](#deno-kv) and [Drizzle](#drizzle-postgresql).
 
 ```ts
 import type { ChallengeStore, PasskeyStore } from '@ionaru/fresh-passkeys/server';
@@ -45,7 +46,8 @@ Answer `true` when a passkey matched, also when `next` equals `expected`: synced
 of 0 stays valid at 0. Some databases count changed rows only and would answer `false` then. `false` refuses the sign-in.
 Anything that is not a boolean is a 500.
 
-Do not answer `true` without writing. That causes no error, but cloned authenticators are then no longer detected.
+Do not answer `true` for a changed counter that you did not write. That causes no error, but cloned authenticators are then
+no longer detected.
 
 ### `findUsername`
 
@@ -60,14 +62,14 @@ It runs at the start of every sign-in, so keep it cheap.
 
 `createPasskey` receives a `NewPasskey`. Keep at least the fields of `StoredPasskey`:
 
-| Field          | Type                        | Note                                                                                   |
-| -------------- | --------------------------- | -------------------------------------------------------------------------------------- |
-| `userId`       | `string`                    | 1 to 64 bytes. It becomes the user handle, so no personal details.                     |
-| `credentialId` | `string`                    | base64url, up to 1364 characters, case-sensitive                                       |
-| `publicKey`    | `string`                    | COSE key, base64url                                                                    |
-| `counter`      | `number`                    | Unsigned 32-bit: use a 64-bit column. It must come back as a number, not a string.     |
-| `transports`   | `readonly string[] \| null` | An array, not a JSON text. Null when unknown.                                          |
-| `userHandle`   | `string \| null`, optional  | A sign-in compares it with the handle of the passkey. Null or absent skips that check. |
+| Field          | Type                        | Note                                                                                             |
+| -------------- | --------------------------- | ------------------------------------------------------------------------------------------------ |
+| `userId`       | `string`                    | 1 to 64 bytes. It becomes the user handle, so no personal details.                               |
+| `credentialId` | `string`                    | base64url, up to 1364 characters, case-sensitive                                                 |
+| `publicKey`    | `string`                    | COSE key, base64url                                                                              |
+| `counter`      | `number`                    | Unsigned 32-bit: too large for a signed 32-bit column. Must come back as a number, not a string. |
+| `transports`   | `readonly string[] \| null` | An array, not a JSON text. Null when unknown.                                                    |
+| `userHandle`   | `string \| null`, optional  | A sign-in compares it with the handle of the passkey. Null or absent skips that check.           |
 
 `NewPasskey` also has `backedUp` and `userVerified`, which you may keep.
 
@@ -112,7 +114,8 @@ The interfaces have no method that creates an account: that is your own code in 
   `'username-taken'`, or throws `PasskeyAlreadyRegistered` for a known credential ID.
 - `hasUsername(username)`: for `validateUsername`.
 
-Names are unique without regard to case. Use them like this:
+In the examples, names are unique without regard to case. When two accounts may have the same name in your app, leave out
+`hasUsername` and the unique key. Otherwise, use both methods like this:
 
 ```ts
 passkeyAuth(app, {
@@ -461,4 +464,4 @@ rows or only changed rows.
 - [ ] `takeChallenge` removes and returns in one atomic step, and keeps all fields.
 - [ ] Old challenges are deleted.
 - [ ] The account and its first passkey are one transaction.
-- [ ] Usernames are unique in the database.
+- [ ] When usernames must be unique, the database refuses a taken one.

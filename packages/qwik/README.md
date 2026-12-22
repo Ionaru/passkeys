@@ -10,36 +10,32 @@ It is built on [`@ionaru/passkeys`](https://jsr.io/@ionaru/passkeys), which runs
 
 ## Install
 
+These steps are for npm. With another package manager, add the package as a dev dependency in the way it adds JSR packages.
+The rest is the same.
+
 ```sh
 npx jsr add --save-dev @ionaru/qwik-passkeys
 ```
 
-This puts the package in `devDependencies` and adds `@jsr:registry=https://npm.jsr.io` to `.npmrc`. Then add the line
-under `dependencies` yourself and run `npm install` again:
+This adds the package to `devDependencies` and `@jsr:registry=https://npm.jsr.io` to `.npmrc`. Then add
+`@jsr/ionaru__passkeys` to `dependencies` yourself and install again:
 
 ```json
 {
-  "type": "module",
   "dependencies": {
     "@jsr/ionaru__passkeys": "^0.1.0"
   },
   "devDependencies": {
-    "@ionaru/qwik-passkeys": "npm:@jsr/ionaru__qwik-passkeys@^0.1.0",
-    "@qwik.dev/core": "2.0.0-rc.6",
-    "@qwik.dev/router": "2.0.0-rc.6",
-    "@types/node": "25.2.3",
-    "typescript": "5.9.3",
-    "vite": "8.3.8"
+    "@ionaru/qwik-passkeys": "npm:@jsr/ionaru__qwik-passkeys@^0.1.0"
   }
 }
 ```
 
-- **The package goes in `devDependencies`.** The server build bundles it, and in `dependencies` a production install would
-  also install Qwik itself. Starters from older Qwik 2 betas also stop with an error when a name in `dependencies`
-  contains `qwik`.
-- **`@jsr/ionaru__passkeys` goes in `dependencies`, under exactly that name.** The built server imports it by that name, so
-  an install without dev dependencies cannot start without it. An alias such as `@ionaru/passkeys` does not work. Keep
-  its version range in step with the one this package asks for.
+- **The package goes in `devDependencies`**, because the server build bundles it. In `dependencies`, a production install
+  would also install Qwik itself.
+- **`@jsr/ionaru__passkeys` goes in `dependencies`, under exactly that name.** Unless your server adapter bundles every
+  package, the built server imports it by that name, and an install without dev dependencies cannot start without it. An
+  alias such as `@ionaru/passkeys` does not work. Keep its version range in step with the one this package asks for.
 
 Then tell Vite to bundle the package into the server:
 
@@ -60,7 +56,7 @@ Without `noExternal` the dev server does not work: it loads a second copy of Qwi
 ## A complete sign-in
 
 You add these files to your app. The example keeps accounts and sessions in memory, so a restart forgets them.
-[Storage](./docs/storage.md) replaces the accounts with a database.
+[Storage](./docs/storage.md) explains how to use a database instead.
 
 ```
 src/server/session.ts           sessions with a cookie
@@ -220,11 +216,8 @@ import { createMemoryChallengeStore, passkeyAuth } from '@ionaru/qwik-passkeys/s
 import { sessionUserId, startSession } from '../server/session';
 import { store } from '../server/store';
 
-// The address in the browser. In development it is the one that the dev server prints.
-const origin = import.meta.env.DEV ? 'http://localhost:5173' : process.env['ORIGIN'];
-if (!origin) {
-  throw new Error('Set ORIGIN, for example https://example.com');
-}
+// The address in the browser: the one that the dev server prints, and the one of your site.
+const origin = import.meta.env.DEV ? 'http://localhost:5173' : 'https://example.com';
 
 export const onRequest = passkeyAuth({
   // The domain that passkeys belong to. Changing it later orphans every passkey.
@@ -261,6 +254,8 @@ export const onRequest = passkeyAuth({
   },
 });
 ```
+
+When one build runs at more than one address, such as staging and production, read `origin` from your configuration.
 
 ### The page
 
@@ -417,103 +412,58 @@ passkeys.
 
 ## Usernames
 
-The package only refuses blank names and names longer than 256 characters. The client chooses the name. Decide whether two
-accounts may share one.
+The client chooses the name. The package only refuses blank names and names longer than 256 characters, so the rest is up
+to your app:
 
-**No, names are unique** (the example above):
-
-- Refuse a taken name in `validateUsername`. It runs before the prompt, so no unusable passkey stays on the device.
-- Let a unique column refuse it as well, for two sign-ups at the same moment.
-
-**Yes, a name is only a label.** Nothing refuses a taken name. In `plugin@passkeys.ts`, keep refusing signed-in
-visitors, and refuse characters that nobody can see, so that names shown to others cannot mislead:
-
-```ts
-  validateUsername: (username, event) => {
-    if (sessionUserId(event)) {
-      return 'Sign out before you create an account';
-    }
-    return /[\p{C}\p{Zl}\p{Zp}]/u.test(username) ? 'Use visible characters only' : null;
-  },
-```
-
-Also remove the check on the name: the `'username-taken'` branch in `onRegistered`, and in the store this becomes:
-
-```ts
-  createAccount(username: string, passkey: NewPasskey): 'created' {
-    if (this.createPasskey(passkey) === 'duplicate') {
-      throw new PasskeyAlreadyRegistered();
-    }
-    this.usernames.set(passkey.userId, username);
-    return 'created';
-  }
-```
-
-Either way, never use the name to find the account to sign in to.
+- **Must names be unique?** Then do what the example does. Refuse a taken name in `validateUsername`: that runs before the
+  prompt, so no unusable passkey stays on the device. Let a unique column refuse it as well, for two sign-ups at the same
+  moment. If two accounts may have the same name, leave out both checks.
+- **Which characters are fine?** When names are shown to others, refuse at least the ones that nobody can see.
+- **Never use the name to find the account to sign in to.** Anyone can send any name.
 
 ## Before you go live
 
-- **Replace the memory store** with a database, see [Storage](./docs/storage.md). `createPasskey` and `updateCounter`
+- **Replace the memory store** with your database, see [Storage](./docs/storage.md). `createPasskey` and `updateCounter`
   must be atomic there.
 - **Renew the session ID** at every sign-up and sign-in, or an attacker who planted a session ID in the visitor's browser
   shares the session.
 - **Protect adding a passkey.** A new passkey gives lasting access to the account, so consider a recent sign-in: let
   `getSessionUserId` answer null for an older session.
 - **Limit the request rate** of the endpoints that start a ceremony, because each start stores a challenge. The package
-  and the example do not do that: use your proxy or an earlier plugin.
+  and the example do not do that.
 - **List your origins exactly.** A function for `expectedOrigin` must not return anything it read from the request,
   because the caller controls that.
 - **User verification is required** by default: a fingerprint, face or PIN. With `userVerification: 'preferred'` a stolen
-  security key can be enough to sign in, so read `result.userVerified` in
-  `onAuthenticated`.
+  security key can be enough to sign in, so read `result.userVerified` in `onAuthenticated`.
 
 ## Production
-
-The advice below is for a Node or Bun server in a container, behind a proxy that ends TLS, such as Caddy:
-
-```
-example.com {
-	reverse_proxy app:3000
-}
-```
-
-Set `ORIGIN=https://example.com` and `PORT=3000` for the server. Without `PORT`, Qwik's Node server listens on 3004.
 
 ### Qwik's origin check
 
 Qwik refuses a `POST` whose `Origin` header differs from the origin of the request, before any plugin runs. This protects
-all your forms and actions, so do not turn it off. It also means that one server serves one origin: a second entry in
-`expectedOrigin` does not get past this check.
+all your forms and actions, so do not turn it off.
 
-**Node.** Qwik's Node adapter builds the request from `ORIGIN`. Nothing else is needed.
+A second entry in `expectedOrigin` does not get past this check: a `POST` must come from the address that the server sees
+for that request. With one fixed public address, as below, the server serves only that origin.
 
-**Bun.** In 2.0.0-rc.6, `ORIGIN` does not reach the origin check, so behind such a proxy every `POST` gets a 403. Rebuild
-the request on your public origin in `src/entry.bun.ts`:
+When your server does not see its public address, for example behind a proxy that ends TLS, you have to tell Qwik what it
+is:
+
+- **Node:** set the environment variable `ORIGIN`, such as `ORIGIN=https://example.com`.
+- **Bun and Deno:** in 2.0.0-rc.6 `ORIGIN` does not reach the origin check, and every `POST` gets a 403
+  ([QwikDev/qwik#9809](https://github.com/QwikDev/qwik/issues/9809)). Put the public origin in the request yourself. In
+  your server entry, pass `toPublicRequest(request)` to `staticFile` and `router` instead of `request`:
 
 ```ts
-// src/entry.bun.ts
-import { createQwikRouter } from '@qwik.dev/router/middleware/bun';
+const publicOrigin = 'https://example.com';
 
-import render from './entry.ssr';
-
-const { router, staticFile } = createQwikRouter({ render }); // keep the options you have
-const port = Number(Bun.env.PORT ?? 3000);
-const publicOrigin = new URL(Bun.env.ORIGIN ?? `http://localhost:${port}`).origin;
-
-Bun.serve({
-  port,
-  async fetch(request: Request) {
-    const url = new URL(request.url);
-    // Never `new URL(url.pathname, publicOrigin)`: a path that starts with `//` would replace the host, and a
-    // request from that other site would pass the origin check.
-    const publicRequest = new Request(publicOrigin + url.pathname + url.search, request);
-    return (
-      (await staticFile(publicRequest)) ??
-      (await router(publicRequest)) ??
-      new Response('Not Found', { status: 404 })
-    );
-  },
-});
+/** The request with the address that the browser used. */
+function toPublicRequest(request: Request): Request {
+  const url = new URL(request.url);
+  // Never `new URL(url.pathname, publicOrigin)`: a path that starts with `//` would replace the host, and a
+  // request from that other site would pass the origin check.
+  return new Request(publicOrigin + url.pathname + url.search, request);
+}
 ```
 
 The setting `checkOrigin: 'lax-proto'` is a weaker alternative: it needs a proxy that keeps the `Host` header, and
@@ -521,33 +471,31 @@ The setting `checkOrigin: 'lax-proto'` is a weaker alternative: it needs a proxy
 
 ### Static generation
 
-A build that generates static pages loads `plugin@passkeys.ts`, so its settings must exist at build time:
-
-```sh
-ORIGIN=https://example.com npm run build
-```
+A build that generates static pages loads `plugin@passkeys.ts` too. Settings that this file reads from the environment
+must then exist at build time.
 
 Do not prerender pages that show who is signed in: everyone would get the page of the visitor at build time, who is
-nobody. Exclude them in the options of your server adapter, such as `nodeServerAdapter` or `bunServerAdapter` in
-`adapters/*/vite.config.ts`:
+nobody. Exclude them in the options of your server adapter, in `adapters/*/vite.config.ts`:
 
 ```ts
-ssg: { include: ['/*'], exclude: ['/'] },
+ssg: { include: ['/*'], exclude: ['/'] }, // '/' is the page of the example, list your own
 ```
 
 For the same reason, do not let a shared cache keep such pages.
 
-### Installing in the image
+### Installing without dev dependencies
 
-The built server still imports packages from `node_modules`. Copy `package.json`, the lockfile and `.npmrc` to the image,
-and install with or without dev dependencies (`npm ci --omit=dev`, `bun install --production`). Without dev
-dependencies, the `@jsr/ionaru__passkeys` line in `dependencies` is what makes the server start.
+A Node or Bun server still imports packages from `node_modules` after the build. You may install those without dev
+dependencies: the `@jsr/ionaru__passkeys` line in `dependencies` is what makes the server start then. The install needs the
+`.npmrc` with the JSR registry.
 
-### One process or several
+Some other adapters, such as the one for Deno, bundle every package. Their server needs no install.
+
+### More than one process
 
 `createMemoryChallengeStore` and the sessions of the example live in one process. A restart signs everybody out and drops
-the sign-ins in progress. With more than one process, keep challenges and sessions in something they share:
-[Storage](./docs/storage.md) has a table for challenges.
+the sign-ins in progress. With more than one process, or on a platform that starts instances when it needs them, keep
+challenges and sessions in something they share, see [Storage](./docs/storage.md#challengestore).
 
 ## Options of `passkeyAuth`
 
@@ -555,7 +503,7 @@ the sign-ins in progress. With more than one process, keep challenges and sessio
 
 | Option              | Value                                                                                                                        |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `rpId`              | The bare host name, such as `example.com`. Required.                                                                         |
+| `rpId`              | The bare host name, such as `example.com`. Use a parent domain only when several subdomains must share passkeys. Required.   |
 | `rpName`            | The name of your site. Required.                                                                                             |
 | `expectedOrigin`    | An origin, a list, or a function of the `Request`. Required.                                                                 |
 | `store`             | Your `PasskeyStore`. Required.                                                                                               |
