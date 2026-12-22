@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest';
-import { Data, Effect, Exit, Result } from 'effect';
+import { Data, Effect, Exit, Fiber, Result } from 'effect';
 
 import { PasskeyUnitOfWork } from './unit-of-work.ts';
 
@@ -9,39 +9,34 @@ const runExit = <Success, Failure>(effect: Effect.Effect<Success, Failure>) =>
     return yield* Effect.exit(unitOfWork.run('user-1', effect));
   }).pipe(Effect.provide(PasskeyUnitOfWork.none));
 
+/** Every way an effect can end, short of an interruption. */
+const outcomes = [
+  { label: 'success', effect: Effect.succeed({ saved: true }) },
+  { label: 'failure', effect: Effect.fail({ reason: 'refused' }) },
+  { label: 'defect', effect: Effect.die(new Error('broken')) },
+];
+
 describe('PasskeyUnitOfWork.none', () => {
-  it.effect('returns the success of the effect unchanged', () =>
+  it.effect.each(outcomes)('returns the $label of the effect unchanged', ({ effect }) =>
     Effect.gen(function* () {
-      const value = { saved: true };
-
-      const exit = yield* runExit(Effect.succeed(value));
-
-      assert.isTrue(Exit.isSuccess(exit));
-      if (Exit.isSuccess(exit)) {
-        assert.strictEqual(exit.value, value);
-      }
+      assert.deepStrictEqual(yield* runExit<unknown, unknown>(effect), yield* Effect.exit(effect));
     }),
   );
 
-  it.effect('returns the failure of the effect unchanged', () =>
+  it.effect('finishes the effect when the request is interrupted', () =>
     Effect.gen(function* () {
-      const failure = { reason: 'refused' };
+      let finished = false;
+      const work = Effect.andThen(
+        Effect.yieldNow,
+        Effect.sync(() => {
+          finished = true;
+        }),
+      );
+      const fiber = yield* Effect.forkChild(runExit(work), { startImmediately: true });
 
-      const exit = yield* runExit(Effect.fail(failure));
+      yield* Fiber.interrupt(fiber);
 
-      assert.strictEqual(Result.getOrThrow(Exit.findError(exit)), failure);
-      assert.isFalse(Exit.hasDies(exit));
-    }),
-  );
-
-  it.effect('returns the defect of the effect unchanged', () =>
-    Effect.gen(function* () {
-      const defect = new Error('broken');
-
-      const exit = yield* runExit(Effect.die(defect));
-
-      assert.strictEqual(Result.getOrThrow(Exit.findDefect(exit)), defect);
-      assert.isFalse(Exit.hasFails(exit));
+      assert.isTrue(finished);
     }),
   );
 });
@@ -78,30 +73,24 @@ const createTransaction = (options: { readonly failure?: TransactionFailed } = {
 };
 
 describe('PasskeyUnitOfWork.fromTransaction', () => {
-  it.effect('passes the user ID to the transaction and returns the success of the effect', () =>
-    Effect.gen(function* () {
-      const { userIds, outcomes, unitOfWork } = createTransaction();
-      const value = { saved: true };
+  it.effect.each(outcomes)(
+    'lets the transaction of the user see the $label of the effect and returns it unchanged',
+    ({ effect }) =>
+      Effect.gen(function* () {
+        const transaction = createTransaction();
+        const expected = yield* Effect.exit(effect);
 
-      const result = yield* unitOfWork.run('user-7', Effect.succeed(value));
+        const exit = yield* Effect.exit(
+          transaction.unitOfWork.run<unknown, unknown, never>('user-7', effect),
+        );
 
-      assert.strictEqual(result, value);
-      assert.deepStrictEqual(userIds, ['user-7']);
-      assert.deepStrictEqual(outcomes.map(Exit.isSuccess), [true]);
-    }),
-  );
-
-  it.effect('lets the transaction see a failure and then fails with the same error', () =>
-    Effect.gen(function* () {
-      const { outcomes, unitOfWork } = createTransaction();
-      const failure = { reason: 'refused' };
-
-      const exit = yield* Effect.exit(unitOfWork.run('user-1', Effect.fail(failure)));
-
-      assert.deepStrictEqual(outcomes.map(Exit.hasFails), [true]);
-      assert.strictEqual(Result.getOrThrow(Exit.findError(exit)), failure);
-      assert.isFalse(Exit.hasDies(exit));
-    }),
+        assert.deepStrictEqual(exit, expected);
+        assert.deepStrictEqual(transaction.userIds, ['user-7']);
+        assert.deepStrictEqual(transaction.outcomes.map(Exit.isSuccess), [
+          Exit.isSuccess(expected),
+        ]);
+        assert.deepStrictEqual(transaction.outcomes.map(Exit.hasFails), [Exit.hasFails(expected)]);
+      }),
   );
 
   it.effect.each([
@@ -115,18 +104,6 @@ describe('PasskeyUnitOfWork.fromTransaction', () => {
       const exit = yield* Effect.exit(unitOfWork.run('user-1', effect));
 
       assert.strictEqual(Result.getOrThrow(Exit.findDefect(exit)), failure);
-      assert.isFalse(Exit.hasFails(exit));
-    }),
-  );
-
-  it.effect('leaves a defect of the effect as it is', () =>
-    Effect.gen(function* () {
-      const { unitOfWork } = createTransaction();
-      const defect = new Error('broken');
-
-      const exit = yield* Effect.exit(unitOfWork.run('user-1', Effect.die(defect)));
-
-      assert.strictEqual(Result.getOrThrow(Exit.findDefect(exit)), defect);
       assert.isFalse(Exit.hasFails(exit));
     }),
   );

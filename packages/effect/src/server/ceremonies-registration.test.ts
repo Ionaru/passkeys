@@ -113,13 +113,21 @@ const createKeepingChallenges = (): Layer.Layer<PasskeyChallenges> => {
   });
 };
 
-/** One for each error that core refuses a response with. Its own tests have every other reason. */
-const refusedRegistrations: ReadonlyArray<{
-  readonly label: string;
-  readonly overrides: SoftRegisterOverrides;
+/** The two ceremonies that register a passkey. */
+const registrations: ReadonlyArray<{
+  readonly finishFunction: string;
+  readonly start: typeof startAdding;
+  readonly finish: (input: {
+    readonly challengeId: string;
+    readonly response: RegistrationResponse;
+  }) => Finish;
 }> = [
-  { label: 'from another origin', overrides: { origin: 'https://evil.example' } },
-  { label: 'with a credential ID of 1024 bytes', overrides: { credentialIdLength: 1024 } },
+  { finishFunction: 'finishRegistration', start: startRegistration, finish: finishRegistration },
+  {
+    finishFunction: 'finishAddPasskey',
+    start: startAdding,
+    finish: (input) => finishAddPasskey(defaultAccount.userId, input),
+  },
 ];
 
 describe('beginRegistration', () => {
@@ -300,47 +308,20 @@ describe('a challenge ID that is no text', () => {
 });
 
 describe('a registration that does not verify', () => {
-  it.effect.each(refusedRegistrations)(
-    'finishRegistration refuses a response $label and uses up the challenge',
-    ({ overrides }) => {
+  it.effect.each(registrations)(
+    '$finishFunction refuses a response from another origin and uses up the challenge',
+    ({ start, finish }) => {
       const harness = createCeremonyHarness();
 
       return Effect.gen(function* () {
-        const { challenge, response } = yield* startRegistration(harness, overrides);
+        const { challenge, response } = yield* start(harness, { origin: 'https://evil.example' });
         const { challengeId } = challenge;
 
-        const tag = yield* failureTagOf(finishRegistration({ challengeId, response }));
+        const tag = yield* failureTagOf(finish({ challengeId, response }));
         const right = yield* Effect.promise(() =>
           harness.authenticator.register(challenge.options),
         );
-        const again = yield* failureTagOf(
-          finishRegistration({ challengeId, response: right.response }),
-        );
-
-        assert.strictEqual(tag, 'PasskeyVerificationFailed');
-        assert.strictEqual(again, 'PasskeyChallengeInvalid');
-        assert.deepStrictEqual(writeCalls(harness.store), []);
-        assert.strictEqual(harness.store.passkeys.size, 0);
-      }).pipe(Effect.provide(harness.layer));
-    },
-  );
-
-  it.effect.each(refusedRegistrations)(
-    'finishAddPasskey refuses a response $label and uses up the challenge',
-    ({ overrides }) => {
-      const harness = createCeremonyHarness();
-
-      return Effect.gen(function* () {
-        const { challenge, response } = yield* startAdding(harness, overrides);
-        const { challengeId } = challenge;
-
-        const tag = yield* failureTagOf(finishAddPasskey('user-1', { challengeId, response }));
-        const right = yield* Effect.promise(() =>
-          harness.authenticator.register(challenge.options),
-        );
-        const again = yield* failureTagOf(
-          finishAddPasskey('user-1', { challengeId, response: right.response }),
-        );
+        const again = yield* failureTagOf(finish({ challengeId, response: right.response }));
 
         assert.strictEqual(tag, 'PasskeyVerificationFailed');
         assert.strictEqual(again, 'PasskeyChallengeInvalid');
@@ -352,48 +333,28 @@ describe('a registration that does not verify', () => {
 });
 
 describe('a credential ID that is stored already', () => {
-  const owners = [
-    { label: 'another user', owner: 'user-2' },
-    { label: 'the same user', owner: 'user-1' },
-  ];
+  const cases = registrations.flatMap((registration) =>
+    [
+      { label: 'another user', owner: 'user-2' },
+      { label: 'the same user', owner: 'user-1' },
+    ].map((owner) => ({ ...registration, ...owner })),
+  );
 
-  it.effect.each(owners)(
-    'finishRegistration fails with PasskeyAlreadyRegistered when $label has it',
-    ({ owner }) => {
+  it.effect.each(cases)(
+    '$finishFunction fails with PasskeyAlreadyRegistered when $label has it',
+    ({ start, finish, owner }) => {
       const harness = createCeremonyHarness();
 
       return Effect.gen(function* () {
-        const { challenge, response, credential } = yield* startRegistration(harness);
+        const { challenge, response, credential } = yield* start(harness);
         const existing = storedPasskey(credential.id, { userId: owner, name: 'Old' });
         harness.store.passkeys.set(credential.id, existing);
 
-        const tag = yield* failureTagOf(
-          finishRegistration({ challengeId: challenge.challengeId, response }),
-        );
+        const tag = yield* failureTagOf(finish({ challengeId: challenge.challengeId, response }));
 
         assert.strictEqual(tag, 'PasskeyAlreadyRegistered');
         assert.deepStrictEqual([...harness.store.passkeys.values()], [existing]);
         assert.deepStrictEqual(writeCalls(harness.store), []);
-      }).pipe(Effect.provide(harness.layer));
-    },
-  );
-
-  it.effect.each(owners)(
-    'finishAddPasskey fails with PasskeyAlreadyRegistered when $label has it',
-    ({ owner }) => {
-      const harness = createCeremonyHarness();
-
-      return Effect.gen(function* () {
-        const { challenge, response, credential } = yield* startAdding(harness);
-        const existing = storedPasskey(credential.id, { userId: owner, name: 'Old' });
-        harness.store.passkeys.set(credential.id, existing);
-
-        const tag = yield* failureTagOf(
-          finishAddPasskey('user-1', { challengeId: challenge.challengeId, response }),
-        );
-
-        assert.strictEqual(tag, 'PasskeyAlreadyRegistered');
-        assert.deepStrictEqual([...harness.store.passkeys.values()], [existing]);
       }).pipe(Effect.provide(harness.layer));
     },
   );
@@ -437,6 +398,7 @@ describe('the challenge after a refusal', () => {
       const input = { challengeId: challenge.challengeId, response };
 
       assert.strictEqual(yield* failureTagOf(refusedFinish(input)), expectedTag);
+      assert.deepStrictEqual(writeCalls(harness.store), []);
       harness.store.passkeys.clear();
 
       assert.strictEqual(
@@ -491,24 +453,17 @@ describe('the challenge after a refusal', () => {
 
 describe('a response that does not verify and names a stored credential ID', () => {
   // A lookup before the verification would tell anyone which credential IDs exist.
-  it.effect.each(['finishRegistration', 'finishAddPasskey'] as const)(
-    '%s fails verification without looking the ID up',
-    (finishFunction) => {
+  it.effect.each(registrations)(
+    '$finishFunction fails verification without looking the ID up',
+    ({ start, finish }) => {
       const harness = createCeremonyHarness();
       const overrides = { credentialId: 'c3RvbGVu', origin: 'https://evil.example' };
       harness.store.passkeys.set('c3RvbGVu', storedPasskey('c3RvbGVu', { userId: 'user-2' }));
 
       return Effect.gen(function* () {
-        const { challenge, response } = yield* finishFunction === 'finishRegistration'
-          ? startRegistration(harness, overrides)
-          : startAdding(harness, overrides);
-        const input = { challengeId: challenge.challengeId, response };
+        const { challenge, response } = yield* start(harness, overrides);
 
-        const tag = yield* failureTagOf<unknown, string, CeremonyServices>(
-          finishFunction === 'finishRegistration'
-            ? finishRegistration(input)
-            : finishAddPasskey(defaultAccount.userId, input),
-        );
+        const tag = yield* failureTagOf(finish({ challengeId: challenge.challengeId, response }));
 
         assert.strictEqual(tag, 'PasskeyVerificationFailed');
         assert.notInclude(

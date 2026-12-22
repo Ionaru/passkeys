@@ -3,7 +3,7 @@ import {
   createMemoryChallengeStore,
   type MemoryChallengeStoreOptions,
 } from '@ionaru/passkeys/server';
-import { Clock, Context, Effect, Layer, Option } from 'effect';
+import { Context, Effect, Layer, Option } from 'effect';
 
 /** The storage for pending challenges. */
 export interface PasskeyChallengesShape {
@@ -18,12 +18,6 @@ export interface PasskeyChallengesShape {
    */
   readonly take: (challengeId: string) => Effect.Effect<Option.Option<ChallengeEntry>>;
 }
-
-/**
- * Settings of `PasskeyChallenges.memory`. `capacityPerPurpose` is how many pending challenges to keep per purpose, 100000 by
- * default. A challenge holds the username, so limit its length.
- */
-export type MemoryChallengesOptions = Pick<MemoryChallengeStoreOptions, 'capacityPerPurpose'>;
 
 const PasskeyChallengesBase: Context.ServiceClass<
   PasskeyChallenges,
@@ -48,20 +42,14 @@ export class PasskeyChallenges extends PasskeyChallengesBase {
    * request rate of the endpoints that start one.
    */
   static readonly memory = (
-    options: MemoryChallengesOptions = {},
+    options: MemoryChallengeStoreOptions = {},
   ): Layer.Layer<PasskeyChallenges> =>
     Layer.sync(PasskeyChallenges)(() => {
-      let currentTime = 0;
-      const store = createMemoryChallengeStore({ ...options, now: () => currentTime });
-      // The store is synchronous, so nothing can change the time between setting and using it.
-      const withClock = <Result>(use: () => Result): Effect.Effect<Result> =>
-        Effect.map(Clock.currentTimeMillis, (now) => {
-          currentTime = now;
-          return use();
-        });
+      const store = createMemoryChallengeStore(options);
       return {
-        put: (challengeId, entry) => withClock(() => store.saveChallenge(challengeId, entry)),
-        take: (challengeId) => withClock(() => Option.fromNullOr(store.takeChallenge(challengeId))),
+        put: (challengeId, entry) => Effect.sync(() => store.saveChallenge(challengeId, entry)),
+        take: (challengeId) =>
+          Effect.sync(() => Option.fromNullOr(store.takeChallenge(challengeId))),
       };
     });
 }

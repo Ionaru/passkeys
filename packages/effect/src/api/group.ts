@@ -61,16 +61,15 @@ export interface PasskeyGroupOptions {
 }
 
 /** The fields in an option, or none when the host leaves it out. */
-type FieldsOf<Options, Key extends string> =
-  Options extends Readonly<Record<Key, infer Fields extends Schema.Struct.Fields>>
-    ? Fields
-    : Record<never, never>;
+type FieldsOf<Options, Key extends string> = Key extends keyof Options
+  ? Extract<Options[Key], Schema.Struct.Fields>
+  : Record<never, never>;
 
 /** The errors in an option, or none when the host leaves it out. */
-type ErrorsOf<Options, Key extends string> =
-  Options extends Readonly<Record<Key, infer Errors extends ReadonlyArray<Schema.Top>>>
-    ? Errors[number]
-    : never;
+type ErrorsOf<Options, Key extends string> = Extract<
+  Options[Key & keyof Options],
+  ReadonlyArray<Schema.Top>
+>[number];
 
 type Json<Candidate extends Schema.Constraint> = [Candidate] extends [never]
   ? never

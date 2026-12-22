@@ -3,7 +3,7 @@
 
 import { passkeyLimits } from '../api/limits.ts';
 import type { AuthenticationResponse, RegistrationResponse } from '../api/types.ts';
-import { PasskeyError } from './errors.ts';
+import { PasskeyError, verificationFailed } from './errors.ts';
 
 const base64UrlPattern = /^[A-Za-z0-9_-]+$/;
 
@@ -37,54 +37,36 @@ export function filterTransports(value: unknown): string[] {
     : [];
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function invalidField(field: string): PasskeyError {
-  return new PasskeyError('PasskeyVerificationFailed', {
-    cause: new TypeError(`The response has no valid ${field}`),
-  });
+/** The fields of an object. Anything else has none, so reading one from it fails like a missing field. */
+function fieldsOf(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 }
 
 function readBase64Url(
-  source: Record<string, unknown>,
-  field: string,
+  fields: Record<string, unknown>,
+  name: string,
   maximumCharacters: number,
 ): string {
-  const value = source[field];
+  const value = fields[name];
   if (!isBase64Url(value, maximumCharacters)) {
-    throw invalidField(field);
+    throw verificationFailed(`The response has no valid ${name}`);
   }
   return value;
 }
 
 /** The parts both responses share. The library checks `rawId` and `type` itself. */
-function readEnvelope(response: unknown): {
-  readonly envelope: Pick<RegistrationResponse, 'id' | 'rawId' | 'type'>;
-  readonly inner: Record<string, unknown>;
-} {
-  if (!isObject(response)) {
-    throw invalidField('id');
-  }
-  const id = readBase64Url(response, 'id', credentialIdCharacters);
-  const inner = response['response'];
-  if (!isObject(inner)) {
-    throw invalidField('response');
-  }
+function readEnvelope(response: unknown): Pick<RegistrationResponse, 'id' | 'rawId' | 'type'> {
+  const fields = fieldsOf(response);
   return {
-    envelope: {
-      id,
-      rawId: readBase64Url(response, 'rawId', credentialIdCharacters),
-      type: response['type'] as RegistrationResponse['type'],
-    },
-    inner,
+    id: readBase64Url(fields, 'id', credentialIdCharacters),
+    rawId: readBase64Url(fields, 'rawId', credentialIdCharacters),
+    type: fields['type'] as RegistrationResponse['type'],
   };
 }
 
 /** The credential ID of a sign-in response, to look the passkey up with. */
 export function readCredentialId(response: unknown): string {
-  const id = isObject(response) ? response['id'] : undefined;
+  const { id } = fieldsOf(response);
   if (typeof id !== 'string' || id === '') {
     throw new PasskeyError('PasskeyMissingCredentialId');
   }
@@ -95,44 +77,42 @@ export function readCredentialId(response: unknown): string {
 }
 
 export function readRegistrationResponse(response: unknown): RegistrationResponse {
-  if (isObject(response)) {
-    const id = response['id'];
-    if (typeof id === 'string' && id.length > credentialIdCharacters) {
-      throw new PasskeyError('PasskeyCredentialIdTooLong');
-    }
+  const { id, response: inner } = fieldsOf(response);
+  if (typeof id === 'string' && id.length > credentialIdCharacters) {
+    throw new PasskeyError('PasskeyCredentialIdTooLong');
   }
-  const { envelope, inner } = readEnvelope(response);
+  const fields = fieldsOf(inner);
   return {
-    ...envelope,
+    ...readEnvelope(response),
     response: {
-      clientDataJSON: readBase64Url(inner, 'clientDataJSON', passkeyLimits.clientDataCharacters),
+      clientDataJSON: readBase64Url(fields, 'clientDataJSON', passkeyLimits.clientDataCharacters),
       attestationObject: readBase64Url(
-        inner,
+        fields,
         'attestationObject',
         passkeyLimits.attestationObjectCharacters,
       ),
-      transports: filterTransports(inner['transports']),
+      transports: filterTransports(fields['transports']),
     },
   };
 }
 
 export function readAuthenticationResponse(response: unknown): AuthenticationResponse {
-  const { envelope, inner } = readEnvelope(response);
-  const { userHandle } = inner;
+  const fields = fieldsOf(fieldsOf(response)['response']);
+  const { userHandle } = fields;
   // Some clients send null or an empty string when the authenticator returned no user handle.
   const hasUserHandle = userHandle !== undefined && userHandle !== null && userHandle !== '';
   return {
-    ...envelope,
+    ...readEnvelope(response),
     response: {
-      clientDataJSON: readBase64Url(inner, 'clientDataJSON', passkeyLimits.clientDataCharacters),
+      clientDataJSON: readBase64Url(fields, 'clientDataJSON', passkeyLimits.clientDataCharacters),
       authenticatorData: readBase64Url(
-        inner,
+        fields,
         'authenticatorData',
         passkeyLimits.authenticatorDataCharacters,
       ),
-      signature: readBase64Url(inner, 'signature', passkeyLimits.signatureCharacters),
+      signature: readBase64Url(fields, 'signature', passkeyLimits.signatureCharacters),
       ...(hasUserHandle && {
-        userHandle: readBase64Url(inner, 'userHandle', passkeyLimits.userHandleCharacters),
+        userHandle: readBase64Url(fields, 'userHandle', passkeyLimits.userHandleCharacters),
       }),
     },
   };

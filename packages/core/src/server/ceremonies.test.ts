@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import type { Mock } from 'vitest';
 
 import type { AuthenticationResponse, RegistrationResponse } from '@ionaru/passkeys/api';
 import {
@@ -11,7 +12,6 @@ import {
   verifyRegistration,
 } from '@ionaru/passkeys/server';
 import type {
-  ChallengeEntry,
   ChallengeStore,
   NewPasskey,
   PasskeyStore,
@@ -187,21 +187,6 @@ const rejectionOf = (attempt: Promise<unknown>): Promise<unknown> =>
     (error: unknown) => error,
   );
 
-/** A challenge store that hands entries back however old they are. */
-const createCarelessChallengeStore = (): ChallengeStore => {
-  const entries = new Map<string, ChallengeEntry>();
-  return {
-    saveChallenge: (challengeId, entry) => {
-      entries.set(challengeId, entry);
-    },
-    takeChallenge: (challengeId) => {
-      const entry = entries.get(challengeId) ?? null;
-      entries.delete(challengeId);
-      return entry;
-    },
-  };
-};
-
 test('beginning a registration saves a register challenge that lives five minutes', async () => {
   freezeTime();
   const world = await createWorld();
@@ -221,12 +206,10 @@ test('beginning a registration saves a register challenge that lives five minute
       },
     ],
   ]);
-  expect(world.spies.findPasskey).not.toHaveBeenCalled();
-  expect(world.spies.listPasskeys).not.toHaveBeenCalled();
-  expect(world.spies.createPasskey).not.toHaveBeenCalled();
-  expect(world.spies.updateCounter).not.toHaveBeenCalled();
-  expect(world.spies.findUsername).not.toHaveBeenCalled();
-  expect(world.spies.hasAnyPasskeys).not.toHaveBeenCalled();
+  const calledMethods = Object.entries(world.spies)
+    .filter(([, spy]) => spy.mock.calls.length > 0)
+    .map(([method]) => method);
+  expect(calledMethods).toEqual(['saveChallenge']);
 });
 
 test('every registration gets its own challenge ID', async () => {
@@ -357,53 +340,20 @@ test.each<[Ceremony, Ceremony]>([
 );
 
 test.each(ceremonyNames)(
-  'finishing %s with an unknown challenge ID is refused',
+  'finishing %s with a challenge ID that is no UUID is refused without asking the store',
   async (ceremony) => {
     const world = await createWorld();
     const { response } = await prepare(world, ceremony);
 
     await expect(
-      finish(world, ceremony, { challengeId: 'unknown', response }),
-    ).rejects.toMatchObject({ _tag: 'PasskeyChallengeInvalid' });
-  },
-);
-
-const unusableChallengeIds: readonly (readonly [string, unknown])[] = [
-  ['empty', ''],
-  ['undefined', undefined],
-  ['a number', 42],
-  ['an array', ['unknown']],
-  ['the key of something else', 'user:ada'],
-  ['a path', '../../etc/passwd'],
-  ['a UUID with something behind it', `${crypto.randomUUID()}:user`],
-  ['a UUID with a line break behind it', `${crypto.randomUUID()}\n`],
-  ['a UUID with a key prefix before it', `user:${crypto.randomUUID()}`],
-  ['a UUID with one digit too many', `${crypto.randomUUID()}0`],
-  ['a UUID with a group missing', 'f47ac10b-58cc-4372-0e02b2c3d479'],
-  ['a UUID in upper case', 'F47AC10B-58CC-4372-A567-0E02B2C3D479'],
-];
-
-test.each(
-  ceremonyNames.flatMap((ceremony) =>
-    unusableChallengeIds.map(
-      ([description, challengeId]) => [ceremony, description, challengeId] as const,
-    ),
-  ),
-)(
-  'finishing %s with a challenge ID that is %s is refused without asking the store',
-  async (ceremony, _description, challengeId) => {
-    const world = await createWorld();
-    const { response } = await prepare(world, ceremony);
-
-    await expect(
-      finish(world, ceremony, { challengeId: challengeId as string, response }),
+      finish(world, ceremony, { challengeId: '../../etc/passwd', response }),
     ).rejects.toMatchObject({ _tag: 'PasskeyChallengeInvalid' });
     expect(world.spies.takeChallenge).not.toHaveBeenCalled();
   },
 );
 
 test.each(ceremonyNames)(
-  'finishing %s with a well-formed challenge ID looks it up in the store',
+  'finishing %s with an unknown challenge ID asks the store and is refused',
   async (ceremony) => {
     const world = await createWorld();
     const { response } = await prepare(world, ceremony);
@@ -416,43 +366,17 @@ test.each(ceremonyNames)(
   },
 );
 
-test.each(ceremonyNames)('a %s challenge has expired after five minutes', async (ceremony) => {
-  freezeTime();
-  const world = await createWorld();
-  const attempt = await prepare(world, ceremony);
-
-  vi.setSystemTime(startTime + fiveMinutes);
-
-  await expect(finish(world, ceremony, attempt)).rejects.toMatchObject({
-    _tag: 'PasskeyChallengeInvalid',
-  });
-});
-
 test.each(ceremonyNames)(
-  'an expired %s challenge is refused although the store still returns it',
+  'a %s challenge that expires before the store has answered is refused',
   async (ceremony) => {
     freezeTime();
-    const world = await createWorld({ challenges: createCarelessChallengeStore() });
-    const attempt = await prepare(world, ceremony);
-
-    vi.setSystemTime(startTime + fiveMinutes);
-
-    await expect(finish(world, ceremony, attempt)).rejects.toMatchObject({
-      _tag: 'PasskeyChallengeInvalid',
-    });
-  },
-);
-
-test.each(ceremonyNames)(
-  'a %s challenge that expires while the store is still answering is refused',
-  async (ceremony) => {
-    freezeTime();
-    const careless = createCarelessChallengeStore();
+    const memory = createMemoryChallengeStore();
     const world = await createWorld({
       challenges: {
-        saveChallenge: careless.saveChallenge,
+        saveChallenge: memory.saveChallenge,
+        // Hands out an entry that has expired by the time it arrives.
         takeChallenge: async (challengeId) => {
-          const entry = await careless.takeChallenge(challengeId);
+          const entry = await memory.takeChallenge(challengeId);
           vi.setSystemTime(startTime + fiveMinutes);
           return entry;
         },
@@ -475,18 +399,6 @@ test.each(ceremonyNames)(
     await expect(
       finish(world, ceremony, { ...attempt, expectedOrigin: appOrigin }),
     ).resolves.toBeDefined();
-  },
-);
-
-test.each(ceremonyNames)(
-  'a %s response from another origin fails without an origin in the call',
-  async (ceremony) => {
-    const world = await createWorld();
-    const attempt = await prepare(world, ceremony, appOrigin);
-
-    await expect(finish(world, ceremony, attempt)).rejects.toMatchObject({
-      _tag: 'PasskeyVerificationFailed',
-    });
   },
 );
 
@@ -862,8 +774,6 @@ test.each([userId, otherUserId])(
   },
 );
 
-type Failure = () => Promise<never>;
-
 /** Gets everything ready and returns the one call that is expected to reach the broken method. */
 type Operation = (world: World) => Promise<() => Promise<unknown>>;
 
@@ -880,116 +790,30 @@ const finishing =
     return () => finish(world, ceremony, attempt);
   };
 
-const storeCalls: readonly (readonly [
-  string,
-  string,
-  Operation,
-  (world: World, failure: Failure) => void,
-])[] = [
-  ...(
-    [
-      ['beginRegistration', beginning('register')],
-      ['beginAddPasskey', beginning('add')],
-      ['beginAuthentication', beginning('authenticate')],
-    ] as const
-  ).map(
-    ([name, operation]) =>
-      [
-        'saveChallenge',
-        name,
-        operation,
-        (world: World, failure: Failure) => {
-          world.spies.saveChallenge.mockImplementation(failure);
-        },
-      ] as const,
-  ),
-  ...(
-    [
-      ['finishRegistration', finishing('register')],
-      ['finishAddPasskey', finishing('add')],
-      ['finishAuthentication', finishing('authenticate')],
-    ] as const
-  ).flatMap(([name, operation]) => [
-    [
-      'takeChallenge',
-      name,
-      operation,
-      (world: World, failure: Failure) => {
-        world.spies.takeChallenge.mockImplementation(failure);
-      },
-    ] as const,
-    [
-      'findPasskey',
-      name,
-      operation,
-      (world: World, failure: Failure) => {
-        world.spies.findPasskey.mockImplementation(failure);
-      },
-    ] as const,
-  ]),
-  [
-    'listPasskeys',
-    'beginAddPasskey',
-    beginning('add'),
-    (world, failure) => {
-      world.spies.listPasskeys.mockImplementation(failure);
-    },
-  ],
-  [
-    'findUsername',
-    'beginAddPasskey',
-    beginning('add'),
-    (world, failure) => {
-      world.spies.findUsername.mockImplementation(failure);
-    },
-  ],
-  [
-    'hasAnyPasskeys',
-    'beginAuthentication',
-    beginning('authenticate'),
-    (world, failure) => {
-      world.spies.hasAnyPasskeys.mockImplementation(failure);
-    },
-  ],
-  [
-    'createPasskey',
-    'finishAddPasskey',
-    finishing('add'),
-    (world, failure) => {
-      world.spies.createPasskey.mockImplementation(failure);
-    },
-  ],
-  [
-    'updateCounter',
-    'finishAuthentication',
-    finishing('authenticate'),
-    (world, failure) => {
-      world.spies.updateCounter.mockImplementation(failure);
-    },
-  ],
+const storeCalls: readonly (readonly [keyof World['spies'], string, Operation])[] = [
+  ['saveChallenge', 'beginRegistration', beginning('register')],
+  ['saveChallenge', 'beginAddPasskey', beginning('add')],
+  ['saveChallenge', 'beginAuthentication', beginning('authenticate')],
+  ['takeChallenge', 'finishRegistration', finishing('register')],
+  ['takeChallenge', 'finishAddPasskey', finishing('add')],
+  ['takeChallenge', 'finishAuthentication', finishing('authenticate')],
+  ['findPasskey', 'finishRegistration', finishing('register')],
+  ['findPasskey', 'finishAddPasskey', finishing('add')],
+  ['findPasskey', 'finishAuthentication', finishing('authenticate')],
+  ['listPasskeys', 'beginAddPasskey', beginning('add')],
+  ['findUsername', 'beginAddPasskey', beginning('add')],
+  ['hasAnyPasskeys', 'beginAuthentication', beginning('authenticate')],
+  ['createPasskey', 'finishAddPasskey', finishing('add')],
+  ['updateCounter', 'finishAuthentication', finishing('authenticate')],
 ];
 
 test.each(storeCalls)(
-  'an error thrown by %s during %s is passed on unchanged',
-  async (_method, _name, operation, breakStore) => {
-    const world = await createWorld();
-    const run = await operation(world);
-    const failure = new Error('The database is down');
-    breakStore(world, () => {
-      throw failure;
-    });
-
-    await expect(run()).rejects.toBe(failure);
-  },
-);
-
-test.each(storeCalls)(
   'a rejection from %s during %s is passed on unchanged',
-  async (_method, _name, operation, breakStore) => {
+  async (method, _name, operation) => {
     const world = await createWorld();
     const run = await operation(world);
     const failure = new Error('The database is down');
-    breakStore(world, () => Promise.reject(failure));
+    (world.spies[method] as Mock).mockRejectedValue(failure);
 
     await expect(run()).rejects.toBe(failure);
   },

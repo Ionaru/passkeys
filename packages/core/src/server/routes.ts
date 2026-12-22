@@ -48,7 +48,10 @@ export interface PasskeyRoutesOptions<HostContext>
     username: string,
     context: HostContext,
   ) => MaybePromise<string | null>;
-  /** The signed-in user, or null. Only the endpoints that add a passkey ask for it. */
+  /**
+   * The signed-in user, or null. Only the endpoints that add a passkey ask for it. Look the session up here instead of
+   * passing on what a middleware loaded: a client can send the body slowly, and the session can end meanwhile.
+   */
   readonly getSessionUserId: (context: HostContext) => MaybePromise<string | null>;
   /**
    * Creates the account with its first passkey, starts a session and returns the HTTP response.
@@ -67,6 +70,10 @@ export interface PasskeyRoutesOptions<HostContext>
   /**
    * Starts a session for the user and returns the HTTP response. Give the session a new ID, so that an ID someone planted
    * before is worthless. The response needs a JSON body: the browser client expects `{ user }`.
+   *
+   * When users can remove a passkey, a sign-in that is under way can get here after the removal. So start the session in a
+   * transaction that locks the user and checks that `result.passkey` is still stored, and let the removal take the same
+   * lock and end the user's sessions.
    */
   readonly onAuthenticated: (
     userId: string,
@@ -278,8 +285,9 @@ export function createPasskeyRoutes<HostContext>(
     ),
 
     route('POST', paths.addPasskey, registrationFailedText, async (request, context) => {
-      const userId = await requireSessionUserId(context);
       const finishFields = readFinishFields(await readFields(request));
+      // After the body: a client can send it slowly, and the session can end meanwhile.
+      const userId = await requireSessionUserId(context);
       const { credentialId } = await ceremonies.finishAddPasskey({
         ...finishFields,
         expectedOrigin: await originFor(request),

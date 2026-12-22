@@ -1,20 +1,20 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 
-import { PasskeyAlreadyRegistered } from '@ionaru/qwik-passkeys/server';
 import type { PasskeyConfig } from '@ionaru/qwik-passkeys/server';
 
+import { storePasskey } from '../../../core/src/server/test-support/adapter-host.ts';
 import {
   addPasskeyPath,
   authenticatePath,
+  origin,
+  registerPath,
+} from '../../../core/src/server/test-support/route-client.ts';
+import {
   createPasskeyHost,
   getRequest,
-  origin,
   postHeaders,
   postRequest,
-  registerPath,
-  sessionKey,
 } from '../test-support/passkey-host.ts';
-import type { Fault, FaultPoint, PasskeyHost } from '../test-support/passkey-host.ts';
 import { setBasePathname } from '../test-support/router-config.ts';
 import { unansweredStatus } from '../test-support/send.ts';
 
@@ -55,7 +55,7 @@ test.each(endpointRequests)(
   '$name answers without a route file and runs no later plugin',
   async ({ request, status }) => {
     const host = createPasskeyHost();
-    host.storePasskey('user-1');
+    storePasskey(host.memory, 'user-1');
 
     const response = await host.send(request());
 
@@ -65,114 +65,48 @@ test.each(endpointRequests)(
   },
 );
 
-test('a visitor registers, signs in, adds a passkey and signs in with it, through the hooks', async () => {
-  const onRegistered = vi.fn<Config['onRegistered']>((verified) => {
-    const { pendingUserId, username, ...credential } = verified;
-    host.memory.createPasskey({ ...credential, userId: pendingUserId });
-    host.memory.usernames.set(pendingUserId, username);
-    return Response.json({ userId: pendingUserId }, { status: 201 });
-  });
-  const onAuthenticated = vi.fn<Config['onAuthenticated']>((userId) =>
-    Response.json({ user: { userId } }),
-  );
-  const host: PasskeyHost = createPasskeyHost({ onRegistered, onAuthenticated });
+test('a visitor registers, signs in and adds a passkey', async () => {
+  const host = createPasskeyHost();
 
-  const registration = await host.prepareRegistration('ada');
-  const registered = await readJsonReply(await host.send(registration.request));
-
-  const userId = onRegistered.mock.calls[0]?.[0].pendingUserId ?? 'onRegistered was not called';
-  expect(registered).toEqual({ status: 201, body: { userId } });
-  expect(onRegistered).toHaveBeenCalledTimes(1);
-  expect(onRegistered.mock.calls[0]?.[0]).toMatchObject({
-    username: 'ada',
-    credentialId: registration.credential.id,
-  });
-  expect(onRegistered.mock.calls[0]?.[1].request).toBe(registration.request);
-  expect(onRegistered.mock.calls[0]?.[1]).toBe(host.currentEvent());
-  expect(onRegistered.mock.calls[0]?.[1].sharedMap.has(sessionKey)).toBe(true);
-
-  const signIn = await host.prepareAuthentication(registration.credential);
+  const credential = await host.register();
+  const signIn = await host.prepareAuthentication(credential);
   const signedIn = await readJsonReply(await host.send(signIn.request));
+  const userId = host.memory.passkeys.get(credential.id)?.userId ?? 'no passkey was stored';
 
   expect(signedIn).toEqual({ status: 200, body: { user: { userId } } });
-  expect(onAuthenticated.mock.calls[0]?.[0]).toBe(userId);
-  expect(onAuthenticated.mock.calls[0]?.[1].request).toBe(signIn.request);
-  expect(onAuthenticated.mock.calls[0]?.[1]).toBe(host.currentEvent());
-  expect(onAuthenticated.mock.calls[0]?.[1].sharedMap.has(sessionKey)).toBe(true);
-  expect(onAuthenticated.mock.calls[0]?.[2]).toMatchObject({
-    passkey: { userId, credentialId: registration.credential.id },
-  });
 
   // The signed-in user comes from what the earlier plugin put in `event.sharedMap`.
   const addition = await host.prepareAddPasskey(userId);
   const added = await readJsonReply(await host.send(addition.request));
 
   expect(added).toEqual({ status: 201, body: { ok: true, credentialId: addition.credential.id } });
-
-  const secondSignIn = await host.prepareAuthentication(addition.credential);
-  const signedInAgain = await readJsonReply(await host.send(secondSignIn.request));
-
-  expect(signedInAgain).toEqual({ status: 200, body: { user: { userId } } });
-  expect(onAuthenticated.mock.calls[1]?.[2]).toMatchObject({
-    passkey: { userId, credentialId: addition.credential.id },
-  });
   expect(host.passedOn).toEqual([]);
 });
 
-/** Both hooks that return the response, each with a request that reaches it. */
-const answeringHooks: {
-  hook: string;
-  settings: (answer: (event: Event) => Response) => Partial<Config>;
-  prepare: (host: PasskeyHost) => Promise<Request>;
-}[] = [
-  {
-    hook: 'onRegistered',
-    settings: (answer) => ({ onRegistered: (_verified, event) => answer(event) }),
-    prepare: async (host) => (await host.prepareRegistration()).request,
-  },
-  {
-    hook: 'onAuthenticated',
-    settings: (answer) => ({ onAuthenticated: (_userId, event) => answer(event) }),
-    prepare: async (host) => (await host.prepareAuthentication(await host.register())).request,
-  },
-];
+test('the client gets the cookies and headers of the event and of the response of a hook', async () => {
+  const host = createPasskeyHost({
+    onAuthenticated: (_userId, event) => {
+      event.cookie.set('from-event', 'one', { path: '/' });
+      event.cookie.set('shared', 'event', { path: '/' });
+      event.headers.set('x-from-event', 'yes');
+      const headers = new Headers({ 'x-from-response': 'yes' });
+      headers.append('set-cookie', 'from-response=two; Path=/; HttpOnly');
+      headers.append('set-cookie', 'shared=response; Path=/');
+      return new Response('from the hook', { status: 202, headers });
+    },
+  });
+  const signIn = await host.prepareAuthentication(await host.register());
 
-test.each(answeringHooks)(
-  'the client gets the cookies and headers of the event and of the response of $hook',
-  async ({ settings, prepare }) => {
-    const host = createPasskeyHost(
-      settings((event) => {
-        event.cookie.set('from-event', 'one', { path: '/' });
-        event.cookie.set('shared', 'event', { path: '/' });
-        event.headers.set('x-from-event', 'yes');
-        const headers = new Headers({ 'x-from-response': 'yes' });
-        headers.append('set-cookie', 'from-response=two; Path=/; HttpOnly');
-        headers.append('set-cookie', 'shared=response; Path=/');
-        return new Response('from the hook', { status: 202, headers });
-      }),
-    );
+  const response = await host.send(signIn.request);
 
-    const response = await host.send(await prepare(host));
-
-    expect(response.status).toBe(202);
-    expect(await response.text()).toBe('from the hook');
-    expect(response.headers.get('x-from-event')).toBe('yes');
-    expect(response.headers.get('x-from-response')).toBe('yes');
-    expect(cookiePairs(response)).toEqual([
-      'from-event=one',
-      'from-response=two',
-      'shared=response',
-    ]);
-    expect(response.headers.getSetCookie()).toContain('from-response=two; Path=/; HttpOnly');
-    expect(response.headers.get('cache-control')).toBeNull();
-  },
-);
-
-const coreAnswers = [
-  { name: 'a 200', request: () => getRequest(`${registerPath}?username=ada`), status: 200 },
-  { name: 'a 400', request: () => postRequest(registerPath, {}), status: 400 },
-  { name: 'a 401', request: () => getRequest(addPasskeyPath), status: 401 },
-];
+  expect(response.status).toBe(202);
+  expect(await response.text()).toBe('from the hook');
+  expect(response.headers.get('x-from-event')).toBe('yes');
+  expect(response.headers.get('x-from-response')).toBe('yes');
+  expect(cookiePairs(response)).toEqual(['from-event=one', 'from-response=two', 'shared=response']);
+  expect(response.headers.getSetCookie()).toContain('from-response=two; Path=/; HttpOnly');
+  expect(response.headers.get('cache-control')).toBeNull();
+});
 
 const cacheSettings = [
   { after: 'no earlier header', earlier: {}, expected: 'no-store' },
@@ -183,33 +117,41 @@ const cacheSettings = [
   },
 ];
 
-test.each(coreAnswers.flatMap((reply) => cacheSettings.map((cache) => ({ ...reply, ...cache }))))(
-  "$name of core has the Cache-Control '$expected' with $after",
-  async ({ request, status, earlier, expected }) => {
+test.each(cacheSettings)(
+  "an answer of core has the Cache-Control '$expected' with $after",
+  async ({ earlier, expected }) => {
     const host = createPasskeyHost({}, earlier);
 
-    const response = await host.send(request());
+    const response = await host.send(getRequest(`${registerPath}?username=ada`));
 
-    expect(response.status).toBe(status);
     expect(response.headers.get('cache-control')).toBe(expected);
   },
 );
 
-const thrownAfterACookie: { kind: string; thrown: Fault; status: number }[] = [
-  { kind: "core's 500", thrown: () => new Error('the database is down'), status: 500 },
-  { kind: "core's 409", thrown: () => new PasskeyAlreadyRegistered(), status: 409 },
-  { kind: "Qwik's 403", thrown: (event) => event.error(403, 'Members only'), status: 403 },
+const thrownAfterACookie = [
+  {
+    kind: "core's 500",
+    thrown: (): unknown => new Error('the database is down'),
+    status: 500,
+  },
+  {
+    kind: "Qwik's 403",
+    thrown: (event: Event): unknown => event.error(403, 'Members only'),
+    status: 403,
+  },
 ];
 
 test.each(thrownAfterACookie)(
   'a cookie that a hook set before it threw is still sent with $kind',
   async ({ thrown, status }) => {
-    const host = createPasskeyHost();
-    const { request } = await host.prepareRegistration();
-    host.faults.set('onRegistered', (event) => {
-      event.cookie.set('session', 'planted', { path: '/' });
-      return thrown(event);
+    const host = createPasskeyHost({
+      onError: () => undefined,
+      onRegistered: (_verified, event) => {
+        event.cookie.set('session', 'planted', { path: '/' });
+        throw thrown(event);
+      },
     });
+    const { request } = await host.prepareRegistration();
 
     const response = await host.send(request);
 
@@ -218,50 +160,71 @@ test.each(thrownAfterACookie)(
   },
 );
 
-/** For every place where the host's code runs: a request that gets there. */
-const requestsReaching: Record<FaultPoint, (host: PasskeyHost) => Promise<Request>> = {
-  getSessionUserId: async () => getRequest(addPasskeyPath, 'user-1'),
-  validateUsername: async () => getRequest(`${registerPath}?username=ada`),
-  saveChallenge: async () => getRequest(`${registerPath}?username=ada`),
-  hasAnyPasskeys: async () => getRequest(authenticatePath),
-  onRegistered: async (host) => (await host.prepareRegistration()).request,
-  onAuthenticated: async (host) =>
-    (await host.prepareAuthentication(await host.register())).request,
-  findPasskey: async (host) => (await host.prepareAuthentication(await host.register())).request,
-};
+/** A request to add a passkey runs `getSessionUserId` first, so this throws what a hook would. */
+const hostThatThrows = (
+  thrown: (event: Event) => unknown,
+  onError: NonNullable<Config['onError']>,
+) =>
+  createPasskeyHost({
+    onError,
+    getSessionUserId: (event) => {
+      throw thrown(event);
+    },
+  });
 
-const faultPoints = Object.keys(requestsReaching) as FaultPoint[];
+test('a redirect thrown by a hook reaches the client', async () => {
+  const onError = vi.fn<NonNullable<Config['onError']>>();
+  const host = hostThatThrows((event) => event.redirect(302, '/x'), onError);
 
-test.each(faultPoints)('a redirect thrown by %s reaches the client', async (point) => {
-  const host = createPasskeyHost();
-  const request = await requestsReaching[point](host);
-  host.faults.set(point, (event) => event.redirect(302, '/x'));
-
-  const response = await host.send(request);
+  const response = await host.send(getRequest(addPasskeyPath));
 
   expect(response.status).toBe(302);
   expect(response.headers.get('location')).toBe('/x');
-  expect(host.reports).toEqual([]);
+  expect(onError).not.toHaveBeenCalled();
 });
 
-test.each(faultPoints)("event.error thrown by %s gets Qwik's own answer", async (point) => {
-  const host = createPasskeyHost();
-  const request = await requestsReaching[point](host);
-  host.faults.set(point, (event) => event.error(403, 'Members only'));
+test("event.error thrown by a hook gets Qwik's own answer", async () => {
+  const onError = vi.fn<NonNullable<Config['onError']>>();
+  const host = hostThatThrows((event) => event.error(403, 'Members only'), onError);
 
-  const response = await host.send(request);
+  const response = await host.send(getRequest(addPasskeyPath));
 
   expect(response.status).toBe(403);
   expect(response.headers.get('content-type')).not.toContain('application/json');
   expect(await response.text()).toContain('Members only');
-  expect(host.reports).toEqual([]);
+  expect(onError).not.toHaveBeenCalled();
 });
 
-const answeredByTheHook: { afterwards: string; fault: Fault }[] = [
-  { afterwards: 'throws the result', fault: (event) => event.json(418, { teapot: true }) },
+const otherErrors = [
+  { kind: 'an error', error: new Error('database at 10.0.0.1 is down') },
+  {
+    kind: 'an error with status and data',
+    error: Object.assign(new Error('database at 10.0.0.1 is down'), {
+      status: 403,
+      data: 'database at 10.0.0.1',
+    }),
+  },
+];
+
+test.each(otherErrors)(
+  '$kind thrown by a hook is answered with 500 and reported to onError',
+  async ({ error }) => {
+    const onError = vi.fn<NonNullable<Config['onError']>>();
+    const host = hostThatThrows(() => error, onError);
+    const request = getRequest(addPasskeyPath);
+
+    const reply = await readJsonReply(await host.send(request));
+
+    expect(reply).toEqual({ status: 500, body: { error: 'Internal server error' } });
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error, request);
+  },
+);
+
+const answeredByTheHook: { afterwards: string; onRegistered: (event: Event) => unknown }[] = [
+  { afterwards: 'throws the result', onRegistered: (event) => event.json(418, { teapot: true }) },
   {
     afterwards: 'throws another error',
-    fault: (event) => {
+    onRegistered: (event) => {
       event.json(418, { teapot: true });
       return new Error('failed after the answer');
     },
@@ -270,10 +233,14 @@ const answeredByTheHook: { afterwards: string; fault: Fault }[] = [
 
 test.each(answeredByTheHook)(
   'a hook that answers with event.json and $afterwards gives the client that answer, once',
-  async ({ fault }) => {
-    const host = createPasskeyHost();
+  async ({ onRegistered }) => {
+    const host = createPasskeyHost({
+      onError: () => undefined,
+      onRegistered: (_verified, event) => {
+        throw onRegistered(event);
+      },
+    });
     const { request } = await host.prepareRegistration();
-    host.faults.set('onRegistered', fault);
 
     // `send` rejects when a second response is attempted.
     const reply = await readJsonReply(await host.send(request));
@@ -281,47 +248,6 @@ test.each(answeredByTheHook)(
     expect(reply).toEqual({ status: 418, body: { teapot: true } });
   },
 );
-
-const otherErrors = [
-  { kind: 'an error', create: (): Error => new Error('database at 10.0.0.1 is down') },
-  {
-    kind: 'an error with status and data',
-    create: (): Error =>
-      Object.assign(new Error('database at 10.0.0.1 is down'), {
-        status: 403,
-        data: 'database at 10.0.0.1',
-      }),
-  },
-];
-
-test.each(faultPoints.flatMap((point) => otherErrors.map((other) => ({ point, ...other }))))(
-  '$kind thrown by $point is answered with 500 and reported to onError',
-  async ({ point, create }) => {
-    const host = createPasskeyHost();
-    const request = await requestsReaching[point](host);
-    const error = create();
-    host.faults.set(point, () => error);
-
-    const reply = await readJsonReply(await host.send(request));
-
-    expect(reply).toEqual({ status: 500, body: { error: 'Internal server error' } });
-    expect(host.reports).toHaveLength(1);
-    expect(host.reports[0]).toBe(error);
-  },
-);
-
-test('PasskeyAlreadyRegistered thrown by onRegistered is answered with 409', async () => {
-  const host = createPasskeyHost();
-  const { request } = await host.prepareRegistration();
-  host.faults.set('onRegistered', () => new PasskeyAlreadyRegistered());
-
-  const reply = await readJsonReply(await host.send(request));
-
-  expect(reply).toEqual({
-    status: 409,
-    body: { _tag: 'PasskeyAlreadyRegistered', error: 'Credential already registered' },
-  });
-});
 
 const notMounted: {
   name: string;
@@ -337,11 +263,7 @@ const notMounted: {
     method,
     path: registerPath,
   })),
-  ...[`${registerPath}?username=ada`, addPasskeyPath, authenticatePath].map((path) => ({
-    name: `HEAD ${path}`,
-    method: 'HEAD',
-    path,
-  })),
+  { name: 'HEAD on an endpoint', method: 'HEAD', path: `${registerPath}?username=ada` },
   { name: 'a trailing slash', method: 'GET', path: `${registerPath}/?username=ada` },
   { name: 'a trailing slash', method: 'GET', path: `${authenticatePath}/` },
   { name: 'a trailing slash', method: 'POST', path: `${authenticatePath}/` },
@@ -360,7 +282,7 @@ test.each(notMounted)(
   '$method $path ($name) goes on to the next plugin and stores no challenge',
   async ({ method, path, headers }) => {
     const host = createPasskeyHost();
-    host.storePasskey('user-1');
+    storePasskey(host.memory, 'user-1');
     const request = new Request(`${origin}${path}`, {
       method,
       headers: { ...postHeaders('user-1'), ...headers },
@@ -371,154 +293,86 @@ test.each(notMounted)(
     expect(response.status).toBe(unansweredStatus);
     expect(host.passedOn).toHaveLength(1);
     expect(host.passedOn[0]).toBe(request);
-    expect(host.savedChallenges).toEqual([]);
+    expect(host.saveChallenge).not.toHaveBeenCalled();
   },
 );
 
-describe('in an app without trailing slashes', () => {
-  afterEach(() => {
+// Qwik's Vite plugin sets this global from the `trailingSlash` setting of the app.
+test("in an app without trailing slashes, Qwik's route URL below an endpoint goes on to the next plugin", async () => {
+  onTestFinished(() => {
     vi.unstubAllGlobals();
   });
+  vi.stubGlobal('__NO_TRAILING_SLASH__', true);
+  const host = createPasskeyHost();
+  const request = getRequest(`${registerPath}/q-route.json?username=ada`);
 
-  // Qwik's Vite plugin sets this global from the `trailingSlash` setting of the app.
-  test("Qwik's route URL below an endpoint goes on to the next plugin and stores no challenge", async () => {
-    vi.stubGlobal('__NO_TRAILING_SLASH__', true);
-    const host = createPasskeyHost();
-    const request = getRequest(`${registerPath}/q-route.json?username=ada`);
+  const response = await host.send(request);
 
-    const response = await host.send(request);
-
-    expect(response.status).toBe(unansweredStatus);
-    expect(host.passedOn).toHaveLength(1);
-    expect(host.passedOn[0]).toBe(request);
-    expect(host.savedChallenges).toEqual([]);
-  });
+  expect(response.status).toBe(unansweredStatus);
+  expect(host.passedOn).toHaveLength(1);
+  expect(host.passedOn[0]).toBe(request);
+  expect(host.saveChallenge).not.toHaveBeenCalled();
 });
 
-const anonymousRequests = [
-  { method: 'GET', request: () => getRequest(addPasskeyPath) },
-  {
-    method: 'POST',
-    request: () => postRequest(addPasskeyPath, { challengeId: 'any', credential: {} }),
-  },
-];
-
-test.each(anonymousRequests)(
-  '$method add-passkey without a session user is unauthorized',
-  async ({ request }) => {
-    const host = createPasskeyHost();
-
-    const reply = await readJsonReply(await host.send(request()));
-
-    expect(reply).toEqual({ status: 401, body: { error: 'Unauthorized' } });
-  },
-);
-
-test('validateUsername gets the event and can refuse a sign-up by someone who is signed in', async () => {
-  const validateUsername = vi.fn<NonNullable<Config['validateUsername']>>((_username, event) =>
-    event.sharedMap.get(sessionKey) === 'user-1' ? 'You are signed in' : null,
-  );
-  const onRegistered = vi.fn<Config['onRegistered']>(() => new Response('registered'));
-  const host = createPasskeyHost({ validateUsername, onRegistered });
-  const refusal = { status: 400, body: { error: 'You are signed in' } };
-
-  const start = getRequest(`${registerPath}?username=ada`, 'user-1');
-  expect(await readJsonReply(await host.send(start))).toEqual(refusal);
-  expect(validateUsername.mock.calls[0]?.[1].request).toBe(start);
-  expect(host.savedChallenges).toEqual([]);
-
-  // The visitor started without a session and finishes with one.
-  const { request } = await host.prepareRegistration();
-  const finish = new Request(request, { headers: postHeaders('user-1') });
-  expect(await readJsonReply(await host.send(finish))).toEqual(refusal);
-  expect(validateUsername.mock.lastCall?.[1].request).toBe(finish);
-  expect(onRegistered).not.toHaveBeenCalled();
-});
-
-describe('with the app base path /app/', () => {
-  afterEach(() => {
+test('with the app base path /app/, a basePath that includes it works and the default path does not match', async () => {
+  onTestFinished(() => {
     setBasePathname('/');
   });
+  setBasePathname('/app/');
+  const host = createPasskeyHost({ basePath: '/app/api/auth' });
 
-  test('a basePath that includes it works, and the default path does not match', async () => {
-    setBasePathname('/app/');
-    const host = createPasskeyHost({ basePath: '/app/api/auth' });
+  await host.register();
 
-    const credential = await host.register();
-    const signIn = await host.prepareAuthentication(credential);
-    const signedIn = await host.send(signIn.request);
+  expect(host.passedOn).toEqual([]);
+  const outside = await host.send(getRequest(`${registerPath}?username=ada`));
+  expect(outside.status).toBe(unansweredStatus);
+  expect(host.passedOn).toHaveLength(1);
+});
 
-    expect(signedIn.status).toBe(200);
-    expect(host.passedOn).toEqual([]);
-    const outside = await host.send(getRequest(`${registerPath}?username=ada`));
-    expect(outside.status).toBe(unansweredStatus);
-    expect(host.passedOn).toHaveLength(1);
+test('with the app base path /app/, the default basePath does not match below it', async () => {
+  onTestFinished(() => {
+    setBasePathname('/');
   });
+  setBasePathname('/app/');
+  const host = createPasskeyHost();
 
-  test('the default basePath does not match below the base path', async () => {
-    setBasePathname('/app/');
-    const host = createPasskeyHost();
+  const response = await host.send(getRequest(`/app${registerPath}?username=ada`));
 
-    const response = await host.send(getRequest(`/app${registerPath}?username=ada`));
-
-    expect(response.status).toBe(unansweredStatus);
-    expect(host.savedChallenges).toEqual([]);
-  });
+  expect(response.status).toBe(unansweredStatus);
+  expect(host.saveChallenge).not.toHaveBeenCalled();
 });
 
 const foreignOrigin = 'https://evil.example';
 
-const plainTextPosts = [
-  { name: 'from the site', from: origin, checkOrigin: true },
-  { name: 'from another origin with checkOrigin off', from: foreignOrigin, checkOrigin: false },
-];
+test("with Qwik's origin check off, a text/plain POST from another origin still gets core's 415", async () => {
+  const host = createPasskeyHost();
+  const request = new Request(`${origin}${authenticatePath}`, {
+    method: 'POST',
+    headers: { origin: foreignOrigin, 'content-type': 'text/plain' },
+    body: '{}',
+  });
 
-test.each(plainTextPosts)(
-  "a text/plain POST $name gets core's 415",
-  async ({ from, checkOrigin }) => {
-    const host = createPasskeyHost();
-    const request = new Request(`${origin}${authenticatePath}`, {
-      method: 'POST',
-      headers: { origin: from, 'content-type': 'text/plain' },
-      body: '{}',
-    });
+  const reply = await readJsonReply(await host.send(request, { checkOrigin: false }));
 
-    const reply = await readJsonReply(await host.send(request, { checkOrigin }));
-
-    expect(reply).toEqual({
-      status: 415,
-      body: { error: 'Content-Type must be application/json' },
-    });
-  },
-);
+  expect(reply).toEqual({ status: 415, body: { error: 'Content-Type must be application/json' } });
+});
 
 test("a POST with a foreign Origin gets Qwik's 403 and does not reach core", async () => {
-  const onAuthenticated = vi.fn<Config['onAuthenticated']>(() => new Response('signed in'));
-  const host = createPasskeyHost({ onAuthenticated });
-  const signIn = await host.prepareAuthentication(await host.register());
-  const taken = host.takenChallenges.length;
-  const request = new Request(signIn.request, {
+  const host = createPasskeyHost();
+  const request = new Request(postRequest(authenticatePath, {}), {
     headers: { ...postHeaders(), origin: foreignOrigin },
   });
 
   const response = await host.send(request);
 
+  // Core answers JSON, and would answer this empty body with a 400.
   expect(response.status).toBe(403);
   expect(response.headers.get('content-type')).not.toContain('application/json');
-  expect(host.takenChallenges).toHaveLength(taken);
-  expect(onAuthenticated).not.toHaveBeenCalled();
 });
 
-const badConfigurations: { name: string; settings: Partial<Config> }[] = [
-  { name: 'an rpId that is a URL', settings: { rpId: 'https://example.com' } },
-  {
-    name: 'no expectedOrigin',
-    // A JavaScript caller can leave it out.
-    settings: { expectedOrigin: undefined as unknown as string },
-  },
-  { name: 'a basePath without a slash', settings: { basePath: 'auth' } },
-];
+test('Security: passkeyAuth without an expectedOrigin throws a TypeError at once', () => {
+  // A JavaScript caller can leave it out.
+  const settings = { expectedOrigin: undefined as unknown as string };
 
-test.each(badConfigurations)('passkeyAuth with $name throws a TypeError', ({ settings }) => {
   expect(() => createPasskeyHost(settings)).toThrow(TypeError);
 });

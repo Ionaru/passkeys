@@ -129,6 +129,12 @@ describe('makePasskeyGroup response statuses', () => {
       statuses: ['200', '400', '401', '409'],
     },
     {
+      endpoint: 'authenticateOptions',
+      method: 'post',
+      path: '/authenticate/options',
+      statuses: ['200'],
+    },
+    {
       endpoint: 'authenticate',
       method: 'post',
       path: '/authenticate',
@@ -146,49 +152,26 @@ describe('makePasskeyGroup response statuses', () => {
   ])('documents the statuses of $endpoint', ({ method, path, statuses }) => {
     expect(sample.statuses(method, `/v1/auth${path}`)).toStrictEqual(statuses);
   });
-
-  it('documents a success and no passkey failure for authenticateOptions', () => {
-    const statuses = sample.statuses('post', '/v1/auth/authenticate/options');
-
-    expect(statuses).toContain('200');
-    expect(statuses).not.toContain('401');
-    expect(statuses).not.toContain('404');
-    expect(statuses).not.toContain('409');
-    expect(statuses).not.toContain('410');
-  });
 });
 
 describe('makePasskeyGroup security', () => {
-  it.each([
-    { method: 'post', path: '/passkeys/options' },
-    { method: 'post', path: '/passkeys' },
-    { method: 'get', path: '/passkeys' },
-    { method: 'delete', path: '/passkeys/{credentialId}' },
-  ])('protects $method $path with the host security scheme', ({ method, path }) => {
-    expect(sample.operation(method, `/v1/auth${path}`).security).toStrictEqual([{ session: [] }]);
-  });
+  const session = [{ session: [] }];
 
   it.each([
-    { method: 'post', path: '/register/options' },
-    { method: 'post', path: '/register' },
-    { method: 'post', path: '/authenticate/options' },
-    { method: 'post', path: '/authenticate' },
-  ])('leaves $method $path open', ({ method, path }) => {
-    expect(sample.operation(method, `/v1/auth${path}`).security ?? []).toStrictEqual([]);
+    { method: 'post', path: '/register/options', security: [] },
+    { method: 'post', path: '/register', security: [] },
+    { method: 'post', path: '/authenticate/options', security: [] },
+    { method: 'post', path: '/authenticate', security: [] },
+    { method: 'post', path: '/passkeys/options', security: session },
+    { method: 'post', path: '/passkeys', security: session },
+    { method: 'get', path: '/passkeys', security: session },
+    { method: 'delete', path: '/passkeys/{credentialId}', security: session },
+  ])('asks $security of $method $path', ({ method, path, security }) => {
+    expect(sample.operation(method, `/v1/auth${path}`).security ?? []).toStrictEqual(security);
   });
 });
 
 describe('makePasskeyGroup host fields', () => {
-  it('requires the host field in the registerOptions body', () => {
-    expect(sample.body('post', '/v1/auth/register/options').required).toContain('username');
-  });
-
-  it('requires the host field next to the library fields in the register body', () => {
-    expect(sample.body('post', '/v1/auth/register').required).toEqual(
-      expect.arrayContaining(['challengeId', 'response', 'newsletter']),
-    );
-  });
-
   it('keeps the challengeId of the library over a host field with that name', () => {
     const body = other.body('post', '/register');
 

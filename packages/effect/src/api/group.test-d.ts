@@ -4,7 +4,7 @@ import type { HttpApiClient, HttpApiEndpoint, HttpApiGroup } from 'effect/http-a
 import { expectTypeOf, test } from 'vitest';
 
 import type { createPasskey, usePasskey } from '../client/mod.ts';
-import { SampleSession } from '../test-support/sample-api.ts';
+import { SampleGone, SampleSession } from '../test-support/sample-api.ts';
 import type { SampleApi, SamplePasskeys } from '../test-support/sample-api.ts';
 import { makePasskeyGroup } from './group.ts';
 import type {
@@ -85,6 +85,27 @@ test('the output of the software authenticator is assignable to the response typ
   expectTypeOf<
     Awaited<ReturnType<SoftAuthenticator['authenticate']>>
   >().toExtend<AuthenticationResponse>();
+});
+
+test('an option that is there only sometimes keeps its fields and errors in the types', () => {
+  const sometimes = {} as {
+    readonly registerBegin?: { readonly username: Schema.String };
+    readonly registerFinishErrors?: readonly [typeof SampleGone];
+  };
+  const group = makePasskeyGroup('passkeys', SampleSession, {
+    registerFinishSuccess: Schema.Void,
+    authenticateFinishSuccess: Schema.Void,
+    ...sometimes,
+  });
+  type Endpoint<Identifier extends string> = HttpApiEndpoint.WithIdentifier<
+    HttpApiGroup.Endpoints<typeof group>,
+    Identifier
+  >;
+
+  expectTypeOf<HttpApiEndpoint.Payload<Endpoint<'registerOptions'>>['Type']>().toEqualTypeOf<{
+    readonly username: string;
+  }>();
+  expectTypeOf<SampleGone>().toExtend<HttpApiEndpoint.Error<Endpoint<'register'>>['Type']>();
 });
 
 // oxlint-disable-next-line vitest/expect-expect -- the @ts-expect-error line is the assertion

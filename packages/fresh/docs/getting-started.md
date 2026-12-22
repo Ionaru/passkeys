@@ -66,13 +66,16 @@ interface Session {
 
 const sessions = new Map<string, Session>();
 
+/** The user of a session that has not ended. */
+export function sessionUserId(sessionId: string | null): string | null {
+  const session = sessions.get(sessionId ?? '');
+  return session && Date.now() < session.expiresAt ? session.userId : null;
+}
+
 export function readSession(request: Request): { sessionId: string; userId: string } | null {
-  const sessionId = getCookies(request.headers)[cookieName];
-  if (sessionId === undefined) {
-    return null;
-  }
-  const session = sessions.get(sessionId);
-  return session && Date.now() < session.expiresAt ? { sessionId, userId: session.userId } : null;
+  const sessionId = getCookies(request.headers)[cookieName] ?? null;
+  const userId = sessionUserId(sessionId);
+  return sessionId !== null && userId !== null ? { sessionId, userId } : null;
 }
 
 /** Always a new session ID, so that an ID that someone planted before is worthless. */
@@ -181,7 +184,7 @@ import { App, staticFiles } from 'fresh';
 import { createMemoryChallengeStore, passkeyAuth } from '@ionaru/fresh-passkeys/server';
 
 import { MemoryStore } from './memory_store.ts';
-import { endSession, readSession, startSession } from './sessions.ts';
+import { endSession, readSession, sessionUserId, startSession } from './sessions.ts';
 import type { State } from './utils.ts';
 
 // The address in the browser. Set ORIGIN in production, for example https://example.com.
@@ -213,7 +216,8 @@ passkeyAuth(app, {
     }
     return store.hasUsername(username) ? 'Username is taken' : null;
   },
-  getSessionUserId: (state) => state.userId,
+  // Looks again, because the session can end while the request is under way.
+  getSessionUserId: (state) => sessionUserId(state.sessionId),
   onRegistered: ({ pendingUserId, username, ...credential }, state) => {
     // Always a new account. Never look one up by `username`: anyone can send any name.
     const outcome = store.createAccount(username, { userId: pendingUserId, ...credential });

@@ -21,6 +21,14 @@ class HostService extends Context.Service<HostService, { readonly value: string 
   'test/HostService',
 ) {}
 
+class SecondService extends Context.Service<SecondService, { readonly value: string }>()(
+  'test/SecondService',
+) {}
+
+class ThirdService extends Context.Service<ThirdService, { readonly value: string }>()(
+  'test/ThirdService',
+) {}
+
 type Base = PasskeyConfig | PasskeyStore | PasskeyChallenges | PasskeyUnitOfWork | SampleSession;
 
 const currentUserId = SampleUser.useSync((user) => user.userId);
@@ -43,46 +51,20 @@ test('hooks without services leave only the four library services and the middle
   expectTypeOf<Layer.Services<typeof layer>>().toEqualTypeOf<Base>();
 });
 
-test('a service of onRegisterBegin is added to the requirements', () => {
+test('a service of each public hook is added to the requirements', () => {
   const layer = makePasskeyHandlers(SampleApi, SamplePasskeys, {
     hooks: {
       onRegisterBegin: () => HostService.useSync(() => ({ userId: 'user-1', username: 'ada' })),
-      onRegistered,
-      onAuthenticated,
+      onRegistered: () => SecondService.useSync(() => ({ userId: 'user-1' })),
+      onAuthenticated: () => ThirdService.useSync(() => ({ userId: 'user-1' })),
     },
     currentUserId,
     recheckSession,
   });
 
-  expectTypeOf<Layer.Services<typeof layer>>().toEqualTypeOf<Base | HostService>();
-});
-
-test('a service of onRegistered is added to the requirements', () => {
-  const layer = makePasskeyHandlers(SampleApi, SamplePasskeys, {
-    hooks: {
-      onRegisterBegin,
-      onRegistered: () => HostService.useSync(() => ({ userId: 'user-1' })),
-      onAuthenticated,
-    },
-    currentUserId,
-    recheckSession,
-  });
-
-  expectTypeOf<Layer.Services<typeof layer>>().toEqualTypeOf<Base | HostService>();
-});
-
-test('a service of onAuthenticated is added to the requirements', () => {
-  const layer = makePasskeyHandlers(SampleApi, SamplePasskeys, {
-    hooks: {
-      onRegisterBegin,
-      onRegistered,
-      onAuthenticated: () => HostService.useSync(() => ({ userId: 'user-1' })),
-    },
-    currentUserId,
-    recheckSession,
-  });
-
-  expectTypeOf<Layer.Services<typeof layer>>().toEqualTypeOf<Base | HostService>();
+  expectTypeOf<Layer.Services<typeof layer>>().toEqualTypeOf<
+    Base | HostService | SecondService | ThirdService
+  >();
 });
 
 test('what the middleware provides stays required for the hooks of the public endpoints', () => {

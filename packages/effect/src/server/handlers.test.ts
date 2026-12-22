@@ -7,8 +7,10 @@ import { SampleGone, SampleSession } from '../test-support/sample-api.ts';
 import {
   accountCookie,
   addPasskey,
+  finishRegistration,
   registerAccount,
   requestOptions,
+  signIn,
   type WebApp,
   withWebApp,
 } from '../test-support/web-app.ts';
@@ -54,13 +56,7 @@ describe('the journey of an account', () => {
       const first = await registerAccount(app, { credentialId: olderCredentialId });
 
       vi.setSystemTime(start + 1000);
-      const issued = await requestOptions(app, '/v1/auth/authenticate/options');
-      const signedIn = await app.send('POST', '/v1/auth/authenticate', {
-        payload: {
-          challengeId: issued.challengeId,
-          response: await app.authenticator.authenticate(issued.options, first),
-        },
-      });
+      const { reply: signedIn } = await signIn(app, first);
       expect(signedIn.status).toBe(200);
       expect(signedIn.body).toEqual({ userId: 'user-1' });
 
@@ -165,13 +161,8 @@ describe('a failure of the library', () => {
   it('answers a replayed sign-in with 400 and only the tag', async () => {
     await withWebApp({}, async (app) => {
       const credential = await registerAccount(app);
-      const issued = await requestOptions(app, '/v1/auth/authenticate/options');
-      const payload = {
-        challengeId: issued.challengeId,
-        response: await app.authenticator.authenticate(issued.options, credential),
-      };
 
-      const first = await app.send('POST', '/v1/auth/authenticate', { payload });
+      const { reply: first, payload } = await signIn(app, credential);
       const replayed = await app.send('POST', '/v1/auth/authenticate', { payload });
 
       expect(first.status).toBe(200);
@@ -184,15 +175,8 @@ describe('a failure of the library', () => {
   it('answers an unknown credential with 404 and only the tag', async () => {
     await withWebApp({}, async (app) => {
       const credential = await registerAccount(app);
-      const issued = await requestOptions(app, '/v1/auth/authenticate/options');
-      const response = await app.authenticator.authenticate(issued.options, credential);
 
-      const reply = await app.send('POST', '/v1/auth/authenticate', {
-        payload: {
-          challengeId: issued.challengeId,
-          response: { ...response, id: newerCredentialId, rawId: newerCredentialId },
-        },
-      });
+      const { reply } = await signIn(app, credential, { id: newerCredentialId });
 
       expect(reply.status).toBe(404);
       expect(reply.body).toEqual({ _tag: 'PasskeyUnknownCredential' });
@@ -202,16 +186,8 @@ describe('a failure of the library', () => {
   it('answers a failed verification with 401 and only the tag', async () => {
     await withWebApp({}, async (app) => {
       const credential = await registerAccount(app);
-      const issued = await requestOptions(app, '/v1/auth/authenticate/options');
 
-      const reply = await app.send('POST', '/v1/auth/authenticate', {
-        payload: {
-          challengeId: issued.challengeId,
-          response: await app.authenticator.authenticate(issued.options, credential, {
-            origin: 'https://attacker.example',
-          }),
-        },
-      });
+      const { reply } = await signIn(app, credential, { origin: 'https://attacker.example' });
 
       expect(reply.status).toBe(401);
       expect(reply.body).toEqual({ _tag: 'PasskeyVerificationFailed' });
@@ -222,14 +198,8 @@ describe('a failure of the library', () => {
   it('answers the registration of a stored credential ID with 409 and only the tag', async () => {
     await withWebApp({}, async (app) => {
       seedSecondUser(app, newerCredentialId);
-      const issued = await requestOptions(app, '/v1/auth/register/options');
-      const { response } = await app.authenticator.register(issued.options, {
-        credentialId: newerCredentialId,
-      });
 
-      const reply = await app.send('POST', '/v1/auth/register', {
-        payload: { newsletter: true, challengeId: issued.challengeId, response },
-      });
+      const { reply } = await finishRegistration(app, { credentialId: newerCredentialId });
 
       expect(reply.status).toBe(409);
       expect(reply.body).toEqual({ _tag: 'PasskeyAlreadyRegistered' });
@@ -268,12 +238,7 @@ describe('a failure of a hook', () => {
     await withWebApp(
       { onRegistered: Effect.fail(new PasskeyAlreadyRegistered({})) },
       async (app) => {
-        const issued = await requestOptions(app, '/v1/auth/register/options');
-        const { response } = await app.authenticator.register(issued.options);
-
-        const reply = await app.send('POST', '/v1/auth/register', {
-          payload: { newsletter: true, challengeId: issued.challengeId, response },
-        });
+        const { reply } = await finishRegistration(app);
 
         expect(reply.status).toBe(409);
         expect(reply.body).toEqual({ _tag: 'PasskeyAlreadyRegistered' });
@@ -288,12 +253,7 @@ describe('a cookie set by a hook', () => {
 
   it('is on the response of register', async () => {
     await withWebApp({ onRegistered: setSessionCookie('after-registration') }, async (app) => {
-      const issued = await requestOptions(app, '/v1/auth/register/options');
-      const { response } = await app.authenticator.register(issued.options);
-
-      const reply = await app.send('POST', '/v1/auth/register', {
-        payload: { newsletter: true, challengeId: issued.challengeId, response },
-      });
+      const { reply } = await finishRegistration(app);
 
       expect(reply.status).toBe(200);
       expect(reply.headers.getSetCookie()).toEqual([
@@ -304,15 +264,7 @@ describe('a cookie set by a hook', () => {
 
   it('is on the response of authenticate', async () => {
     await withWebApp({ onAuthenticated: setSessionCookie('after-sign-in') }, async (app) => {
-      const credential = await registerAccount(app);
-      const issued = await requestOptions(app, '/v1/auth/authenticate/options');
-
-      const reply = await app.send('POST', '/v1/auth/authenticate', {
-        payload: {
-          challengeId: issued.challengeId,
-          response: await app.authenticator.authenticate(issued.options, credential),
-        },
-      });
+      const { reply } = await signIn(app, await registerAccount(app));
 
       expect(reply.status).toBe(200);
       expect(reply.headers.getSetCookie()).toEqual([

@@ -73,16 +73,12 @@ describe('RegistrationResponseSchema', () => {
     ).toStrictEqual(Option.none());
   });
 
-  it.each(['id', 'rawId'])('accepts an %s of 1366 characters', (field) => {
+  it.each(['id', 'rawId'])('accepts an %s of 1366 characters and refuses 1367', (field) => {
     const longest = { ...registration, [field]: 'a'.repeat(1366) };
+    const tooLong = { ...registration, [field]: 'a'.repeat(1367) };
 
     expect(decodeRegistration(longest)).toStrictEqual(Option.some(longest));
-  });
-
-  it.each(['id', 'rawId'])('refuses an %s of 1367 characters', (field) => {
-    expect(decodeRegistration({ ...registration, [field]: 'a'.repeat(1367) })).toStrictEqual(
-      Option.none(),
-    );
+    expect(decodeRegistration(tooLong)).toStrictEqual(Option.none());
   });
 
   it('decodes an unknown transport name', () => {
@@ -108,20 +104,12 @@ describe('AuthenticationResponseSchema', () => {
     ).toStrictEqual(Option.some(authentication));
   });
 
-  it('decodes a response with userHandle', () => {
-    const response = withUserHandle('dXNlcg');
+  // A client without a user handle sends `undefined`, `null` or an empty string.
+  it.each(['dXNlcg', undefined, null, ''])('decodes the userHandle %o', (userHandle) => {
+    const response = withUserHandle(userHandle);
 
     expect(decodeAuthentication(response)).toStrictEqual(Option.some(response));
   });
-
-  it.each([undefined, null, ''])(
-    'decodes the userHandle %o of a client without one',
-    (userHandle) => {
-      const response = withUserHandle(userHandle);
-
-      expect(decodeAuthentication(response)).toStrictEqual(Option.some(response));
-    },
-  );
 });
 
 describe('PasskeyNameSchema', () => {

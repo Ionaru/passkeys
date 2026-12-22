@@ -33,7 +33,8 @@ export async function readJsonBody(request: Request, maximumBytes: number): Prom
   try {
     const reader = request.body?.getReader();
     for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
-      receivedBytes += part.value.byteLength;
+      // Reading a tiny part costs as much as a large one, so each counts for at least 64 bytes: at most 1024 parts.
+      receivedBytes += Math.max(part.value.byteLength, 64);
       if (receivedBytes > maximumBytes) {
         // Not awaited: the answer does not depend on it.
         reader?.cancel().catch(() => undefined);

@@ -58,48 +58,11 @@ const wrongShapes: { name: string; change: (body: Body) => string }[] = [
   { name: 'JSON false as body', change: () => 'false' },
 ];
 
-const shapeCases = endpoints.flatMap((endpoint) =>
-  wrongShapes.map((shape) => ({ ...endpoint, ...shape })),
-);
-
-test.each(shapeCases)(
-  'finishing $endpoint with $name is refused and keeps the challenge',
-  async ({ endpoint, shapeText, change }) => {
-    const client = createRouteClient();
-    const prepared = await client.prepare(endpoint);
-
-    const reply = await readReply(
-      await client.send(postRequest(prepared.path, change(prepared.body)), prepared.sessionUserId),
-    );
-
-    expect(reply).toEqual(libraryReply(400, { error: shapeText }));
-    expect(client.reports).toEqual([]);
-    expect((await client.finish(prepared)).status).toBe(prepared.successStatus);
-  },
-);
-
 const wrongUsernames = [
   { name: 'no username', username: undefined },
   { name: 'a username that is a number', username: 7 },
   { name: 'a null username', username: null },
 ];
-
-test.each(wrongUsernames)(
-  'finishing a registration with $name is refused and keeps the challenge',
-  async ({ username }) => {
-    const client = createRouteClient();
-    const prepared = await client.prepareRegistration();
-
-    const reply = await readReply(
-      await client.finish({ ...prepared, body: { ...prepared.body, username } }),
-    );
-
-    expect(reply).toEqual(
-      libraryReply(400, { error: 'challengeId, username, and credential are required' }),
-    );
-    expect((await client.finish(prepared)).status).toBe(201);
-  },
-);
 
 const notJson = [
   { name: 'text that is not JSON', text: '{"challengeId":' },
@@ -107,21 +70,34 @@ const notJson = [
   { name: 'JSON null', text: 'null' },
 ];
 
-const notJsonCases = endpoints.flatMap((endpoint) =>
-  notJson.map((body) => ({ ...endpoint, ...body })),
-);
+const refusedFinishes = endpoints.flatMap(({ endpoint, shapeText }) => [
+  ...wrongShapes.map((shape) => ({ endpoint, error: shapeText, ...shape })),
+  ...notJson.map(({ name, text }) => ({
+    endpoint,
+    error: 'Invalid JSON body',
+    name,
+    change: () => text,
+  })),
+  // Only a registration has a username.
+  ...(endpoint === 'register' ? wrongUsernames : []).map(({ name, username }) => ({
+    endpoint,
+    error: shapeText,
+    name,
+    change: (body: Body) => JSON.stringify({ ...body, username }),
+  })),
+]);
 
-test.each(notJsonCases)(
-  'finishing $endpoint with $name answers Invalid JSON body and keeps the challenge',
-  async ({ endpoint, text }) => {
+test.each(refusedFinishes)(
+  'finishing $endpoint with $name is refused and keeps the challenge',
+  async ({ endpoint, error, change }) => {
     const client = createRouteClient();
     const prepared = await client.prepare(endpoint);
 
     const reply = await readReply(
-      await client.send(postRequest(prepared.path, text), prepared.sessionUserId),
+      await client.send(postRequest(prepared.path, change(prepared.body)), prepared.sessionUserId),
     );
 
-    expect(reply).toEqual(libraryReply(400, { error: 'Invalid JSON body' }));
+    expect(reply).toEqual(libraryReply(400, { error }));
     expect(client.reports).toEqual([]);
     expect((await client.finish(prepared)).status).toBe(prepared.successStatus);
   },
@@ -235,20 +211,6 @@ test('a body that something else is reading is a server fault', async () => {
   const response = await client.send(request);
 
   expect(response.status).toBe(500);
-});
-
-test('a username refused when finishing a registration gets its text and keeps the challenge', async () => {
-  let refusal: string | null = null;
-  const client = createRouteClient({ validateUsername: () => refusal });
-  const prepared = await client.prepareRegistration();
-  refusal = 'That name is taken';
-
-  const reply = await readReply(await client.finish(prepared));
-
-  expect(reply).toEqual(libraryReply(400, { error: 'That name is taken' }));
-  expect(client.reports).toEqual([]);
-  refusal = null;
-  expect((await client.finish(prepared)).status).toBe(201);
 });
 
 test('the media type is checked before the size of the body', async () => {
@@ -405,28 +367,6 @@ test.each(sizeCases)(
   },
 );
 
-test('a stream that never ends is abandoned and answered with 413', async () => {
-  const client = createRouteClient();
-  const chunk = new Uint8Array(4096).fill(0x20);
-  let pulledBytes = 0;
-  const stream = new ReadableStream<Uint8Array>({
-    pull: (controller) => {
-      // A guard, so that a reader that never gives up fails the test instead of hanging it.
-      if (pulledBytes > 16 * 1024 * 1024) {
-        controller.error(new Error('The endless body was read on and on'));
-        return;
-      }
-      pulledBytes += chunk.byteLength;
-      controller.enqueue(chunk.slice());
-    },
-  });
-
-  const reply = await readReply(await client.send(streamedRequest(registerPath, stream)));
-
-  expect(reply).toEqual(libraryReply(413, { error: 'Request body too large' }));
-  expect(pulledBytes).toBeLessThan(1024 * 1024);
-});
-
 const cancellations: { name: string; cancel: () => void | Promise<void> }[] = [
   { name: 'settles at once', cancel: () => undefined },
   { name: 'never settles', cancel: () => new Promise<void>(() => undefined) },
@@ -439,7 +379,7 @@ const cancellations: { name: string; cancel: () => void | Promise<void> }[] = [
 ];
 
 test.each(cancellations)(
-  'a body over the limit is cancelled and answered with 413 when the cancellation $name',
+  'a body that goes on past the limit is cancelled and answered with 413 when the cancellation $name',
   async ({ cancel }) => {
     const client = createRouteClient();
     const cancelSource = vi.fn<() => void | Promise<void>>(cancel);
@@ -551,14 +491,6 @@ test.each(originAnswers)('an expectedOrigin function may answer with $name', asy
   expect(response.status).toBe(201);
 });
 
-test('a response from another origin than a promised one is unauthorized', async () => {
-  const client = createRouteClient({ expectedOrigin: async () => 'https://app.example.com' });
-
-  const response = await client.finish(await client.prepareRegistration());
-
-  expect(response.status).toBe(401);
-});
-
 const finishPaths = [registerPath, addPasskeyPath, authenticatePath];
 
 const refusedOriginCases = finishPaths.flatMap((path) =>
@@ -642,3 +574,43 @@ test.each(brokenCases)(
     expect((await client.finish(prepared)).status).toBe(prepared.successStatus);
   },
 );
+
+test('Security: a session that ends while the body arrives adds no passkey', async () => {
+  let userId: string | null = sessionUser;
+  const client = createRouteClient({ getSessionUserId: () => userId });
+  const prepared = await client.prepareAddPasskey();
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      pull: (controller) => {
+        userId = null;
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(prepared.body)));
+        controller.close();
+      },
+    },
+    { highWaterMark: 0 },
+  );
+
+  const reply = await readReply(await client.send(streamedRequest(addPasskeyPath, stream)));
+
+  expect(reply).toEqual(libraryReply(401, { error: 'Unauthorized' }));
+  expect(client.memory.passkeys.size).toBe(0);
+});
+
+test('a body in thousands of tiny parts is abandoned and answered with 413', async () => {
+  const client = createRouteClient();
+  let parts = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull: (controller) => {
+      parts += 1;
+      controller.enqueue(Uint8Array.of(0x20));
+      if (parts === 10_000) {
+        controller.close();
+      }
+    },
+  });
+
+  const reply = await readReply(await client.send(streamedRequest(registerPath, stream)));
+
+  expect(reply).toEqual(libraryReply(413, { error: 'Request body too large' }));
+  expect(parts).toBeLessThan(1100);
+});

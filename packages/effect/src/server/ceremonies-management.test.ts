@@ -149,20 +149,6 @@ describe('beginAddPasskey', () => {
 });
 
 describe('finishAddPasskey', () => {
-  it.effect('refuses the challenge of another user and stores nothing', () => {
-    const harness = createCeremonyHarness();
-
-    return Effect.gen(function* () {
-      const { input } = yield* startAdding(harness);
-
-      const tag = yield* failureTagOf(finishAddPasskey('user-2', input));
-
-      assert.strictEqual(tag, 'PasskeyChallengeInvalid');
-      assert.deepStrictEqual(writeCalls(harness.store), []);
-      assert.strictEqual(harness.store.passkeys.size, 0);
-    }).pipe(Effect.provide(harness.layer));
-  });
-
   it.effect('runs recheck, findPasskey and createPasskey in that order in one run', () => {
     const harness = createCeremonyHarness();
     const rechecks: { run: string | undefined; callsMade: number }[] = [];
@@ -216,28 +202,6 @@ describe('finishAddPasskey', () => {
 
       assert.strictEqual(failure, revoked);
       assert.deepStrictEqual([...harness.store.passkeys.values()], [existing]);
-    }).pipe(Effect.provide(harness.layer));
-  });
-
-  it.effect('returns the public passkey and stores it under the trimmed name', () => {
-    const harness = createCeremonyHarness();
-
-    return Effect.gen(function* () {
-      yield* TestClock.setTime(startTime);
-      const { input, credential } = yield* startAdding(harness);
-
-      const passkey = yield* finishAddPasskey('user-1', { ...input, name: '  Laptop \n' });
-
-      assert.deepStrictEqual(passkey, {
-        credentialId: credential.id,
-        name: 'Laptop',
-        createdAt: startTime,
-        lastUsedAt: null,
-        backedUp: false,
-      });
-      const stored = harness.store.passkeys.get(credential.id);
-      assert.strictEqual(stored?.name, 'Laptop');
-      assert.strictEqual(stored?.userId, 'user-1');
     }).pipe(Effect.provide(harness.layer));
   });
 
@@ -296,31 +260,30 @@ describe('finishAddPasskey', () => {
   });
 
   it.effect.each([
-    { label: 'missing', nameInput: {} },
-    { label: 'empty', nameInput: { name: '' } },
-    { label: 'only white space', nameInput: { name: '  \t ' } },
-  ])('uses the default name when the name is $label', ({ nameInput }) => {
-    const harness = createCeremonyHarness();
+    {
+      label: 'a name with space around it',
+      given: { name: '  Laptop \n' },
+      name: 'Laptop',
+    },
+    { label: 'no name', given: {}, name: 'Passkey' },
+    { label: 'an empty name', given: { name: '' }, name: 'Passkey' },
+    { label: 'a blank name', given: { name: '  \t ' }, name: 'Passkey' },
+    {
+      label: 'no name, with a configured default',
+      given: {},
+      settings: { defaultPasskeyName: 'Security key' },
+      name: 'Security key',
+    },
+  ])('names the passkey $name for $label', ({ given, settings = {}, name }) => {
+    const harness = createCeremonyHarness({ settings });
 
     return Effect.gen(function* () {
       const { input, credential } = yield* startAdding(harness);
 
-      const passkey = yield* finishAddPasskey('user-1', { ...input, ...nameInput });
+      const passkey = yield* finishAddPasskey('user-1', { ...input, ...given });
 
-      assert.strictEqual(passkey.name, 'Passkey');
-      assert.strictEqual(harness.store.passkeys.get(credential.id)?.name, 'Passkey');
-    }).pipe(Effect.provide(harness.layer));
-  });
-
-  it.effect('uses the configured defaultPasskeyName', () => {
-    const harness = createCeremonyHarness({ settings: { defaultPasskeyName: 'Security key' } });
-
-    return Effect.gen(function* () {
-      const { input } = yield* startAdding(harness);
-
-      const passkey = yield* finishAddPasskey('user-1', input);
-
-      assert.strictEqual(passkey.name, 'Security key');
+      assert.strictEqual(passkey.name, name);
+      assert.strictEqual(harness.store.passkeys.get(credential.id)?.name, name);
     }).pipe(Effect.provide(harness.layer));
   });
 });

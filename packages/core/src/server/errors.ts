@@ -43,6 +43,11 @@ export class PasskeyAlreadyRegistered extends PasskeyError {
   }
 }
 
+/** The failure of a response that does not verify. `reason` is for the log. */
+export function verificationFailed(reason: string): PasskeyError {
+  return new PasskeyError('PasskeyVerificationFailed', { cause: new Error(reason) });
+}
+
 /**
  * Whether this is a `PasskeyError`, also when it comes from another copy of this library, which `instanceof` misses. A
  * host and an adapter can each load their own.

@@ -143,7 +143,6 @@ export interface RouteClient {
   readonly faults: Map<FaultPoint, unknown>;
   readonly reports: Report[];
   readonly savedChallenges: { readonly challengeId: string; readonly entry: ChallengeEntry }[];
-  readonly authenticator: ReturnType<typeof createSoftAuthenticator>;
   readonly send: (request: Request, sessionUserId?: string | null) => Promise<Response>;
   readonly begin: <Options>(
     path: string,
@@ -177,46 +176,35 @@ export function createRouteClient(settings: RouteClientSettings = {}): RouteClie
     }
   };
 
+  /** `method`, which first throws the fault of `point` when a test set one. */
+  const interruptible =
+    <Arguments extends unknown[], Result>(
+      point: FaultPoint,
+      method: (...parameters: Arguments) => Result,
+    ) =>
+    (...parameters: Arguments): Result => {
+      interrupt(point);
+      return method(...parameters);
+    };
+
   const memory = createMemoryPasskeyStore();
   const store: PasskeyStore = {
-    findPasskey: (credentialId) => {
-      interrupt('findPasskey');
-      return memory.findPasskey(credentialId);
-    },
-    listPasskeys: (userId) => {
-      interrupt('listPasskeys');
-      return memory.listPasskeys(userId);
-    },
-    createPasskey: (passkey) => {
-      interrupt('createPasskey');
-      return memory.createPasskey(passkey);
-    },
-    updateCounter: (userId, credentialId, expected, next) => {
-      interrupt('updateCounter');
-      return memory.updateCounter(userId, credentialId, expected, next);
-    },
-    findUsername: (userId) => {
-      interrupt('findUsername');
-      return memory.findUsername(userId);
-    },
-    hasAnyPasskeys: () => {
-      interrupt('hasAnyPasskeys');
-      return memory.hasAnyPasskeys();
-    },
+    findPasskey: interruptible('findPasskey', memory.findPasskey),
+    listPasskeys: interruptible('listPasskeys', memory.listPasskeys),
+    createPasskey: interruptible('createPasskey', memory.createPasskey),
+    updateCounter: interruptible('updateCounter', memory.updateCounter),
+    findUsername: interruptible('findUsername', memory.findUsername),
+    hasAnyPasskeys: interruptible('hasAnyPasskeys', memory.hasAnyPasskeys),
   };
 
   const memoryChallenges = createMemoryChallengeStore();
   const savedChallenges: { readonly challengeId: string; readonly entry: ChallengeEntry }[] = [];
   const challenges: ChallengeStore = {
-    saveChallenge: (challengeId, entry) => {
-      interrupt('saveChallenge');
+    saveChallenge: interruptible('saveChallenge', (challengeId: string, entry: ChallengeEntry) => {
       savedChallenges.push({ challengeId, entry });
       return memoryChallenges.saveChallenge(challengeId, entry);
-    },
-    takeChallenge: (challengeId) => {
-      interrupt('takeChallenge');
-      return memoryChallenges.takeChallenge(challengeId);
-    },
+    }),
+    takeChallenge: interruptible('takeChallenge', memoryChallenges.takeChallenge),
   };
 
   const reports: Report[] = [];
@@ -364,7 +352,6 @@ export function createRouteClient(settings: RouteClientSettings = {}): RouteClie
     faults,
     reports,
     savedChallenges,
-    authenticator,
     send,
     begin,
     beginRegistration,

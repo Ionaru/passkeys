@@ -133,7 +133,7 @@ passkeyAuth(app, {
     }
     return (await store.hasUsername(username)) ? 'Username is taken' : null;
   },
-  getSessionUserId: (state) => state.userId,
+  getSessionUserId: (state) => sessionUserId(state.sessionId),
   onRegistered: async ({ pendingUserId, username, ...credential }, state) => {
     const passkey = { userId: pendingUserId, ...credential };
     if ((await store.createAccount(username, passkey)) === 'username-taken') {
@@ -149,7 +149,7 @@ passkeyAuth(app, {
 });
 ```
 
-`startSession` and `state` come from [getting-started.md](./getting-started.md#3-sessions).
+`sessionUserId`, `startSession` and `state` come from [getting-started.md](./getting-started.md#3-sessions).
 
 ## Deno KV
 

@@ -37,14 +37,14 @@ test.each(['example.com', 'localhost', 'app.example.com'])(
   },
 );
 
-test.each(validOrigins)('the expected origin "%s" is accepted', (expectedOrigin) => {
-  expect(() => assertRelyingPartyConfig({ ...baseConfig, expectedOrigin })).not.toThrow();
-});
+const originOptions = ['expectedOrigin', 'expectedTopOrigin'] as const;
 
-test('a list of several valid expected origins is accepted', () => {
-  expect(() =>
-    assertRelyingPartyConfig({ ...baseConfig, expectedOrigin: validOrigins }),
-  ).not.toThrow();
+test.each(
+  originOptions.flatMap((option) =>
+    [...validOrigins, validOrigins].map((value) => ({ option, value })),
+  ),
+)('$option accepts $value', ({ option, value }) => {
+  expect(() => assertRelyingPartyConfig({ ...baseConfig, [option]: value })).not.toThrow();
 });
 
 test.each([
@@ -64,34 +64,18 @@ test.each([
   expect(check).toThrow('rpId');
 });
 
-test.each([...invalidOrigins, { description: 'undefined', origin: undefined }])(
-  'an expected origin that is $description is refused with a TypeError that names expectedOrigin',
-  ({ origin }) => {
+test.each([
+  ...originOptions.flatMap((option) => invalidOrigins.map((invalid) => ({ option, ...invalid }))),
+  // The top origin is optional.
+  { option: 'expectedOrigin', description: 'undefined', origin: undefined },
+])(
+  '$option that is $description is refused with a TypeError that names it',
+  ({ option, origin }) => {
     const check = () =>
-      assertRelyingPartyConfig({ ...baseConfig, expectedOrigin: origin as unknown as string });
+      assertRelyingPartyConfig({ ...baseConfig, [option]: origin as unknown as string });
 
     expect(check).toThrow(TypeError);
-    expect(check).toThrow('expectedOrigin');
-  },
-);
-
-test.each(validOrigins)('the expected top origin "%s" is accepted', (expectedTopOrigin) => {
-  expect(() => assertRelyingPartyConfig({ ...baseConfig, expectedTopOrigin })).not.toThrow();
-});
-
-test('a list of several valid expected top origins is accepted', () => {
-  expect(() =>
-    assertRelyingPartyConfig({ ...baseConfig, expectedTopOrigin: validOrigins }),
-  ).not.toThrow();
-});
-
-test.each(invalidOrigins)(
-  'an expected top origin that is $description is refused with a TypeError that names expectedTopOrigin',
-  ({ origin }) => {
-    const check = () => assertRelyingPartyConfig({ ...baseConfig, expectedTopOrigin: origin });
-
-    expect(check).toThrow(TypeError);
-    expect(check).toThrow('expectedTopOrigin');
+    expect(check).toThrow(option);
   },
 );
 

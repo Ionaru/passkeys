@@ -87,8 +87,9 @@ describe('finishAuthentication', () => {
       yield* TestClock.setTime(signInTime);
       const { input } = yield* startSignIn(harness, credential);
 
-      yield* finishAuthentication(input, hook);
+      const result = yield* finishAuthentication(input, hook);
 
+      assert.strictEqual(result, 'hook-result');
       assert.deepStrictEqual(seen, [
         { ...passkey, counter: 1, lastUsedAt: signInTime, userVerified: true },
       ]);
@@ -97,19 +98,6 @@ describe('finishAuthentication', () => {
         counter: 1,
         lastUsedAt: signInTime,
       });
-    }).pipe(Effect.provide(harness.layer));
-  });
-
-  it.effect('returns the result of the hook', () => {
-    const harness = createCeremonyHarness();
-
-    return Effect.gen(function* () {
-      const { credential } = yield* seedPasskey(harness);
-      const { input } = yield* startSignIn(harness, credential);
-
-      const result = yield* finishAuthentication(input, createHook().hook);
-
-      assert.strictEqual(result, 'hook-result');
     }).pipe(Effect.provide(harness.layer));
   });
 
@@ -184,41 +172,6 @@ describe('finishAuthentication', () => {
       ]);
     }).pipe(Effect.provide(harness.layer));
   });
-
-  it.effect('starts no unit of work for a response that does not verify', () => {
-    const harness = createCeremonyHarness();
-
-    return Effect.gen(function* () {
-      const { credential } = yield* seedPasskey(harness);
-      const { input } = yield* startSignIn(harness, credential, { tamper: true });
-
-      const tag = yield* failureTagOf(finishAuthentication(input, createHook().hook));
-
-      assert.strictEqual(tag, 'PasskeyVerificationFailed');
-      assert.deepStrictEqual(harness.runs, []);
-    }).pipe(Effect.provide(harness.layer));
-  });
-});
-
-describe('an unknown credential', () => {
-  it.effect('fails with PasskeyUnknownCredential when nothing is stored under the id', () => {
-    const harness = createCeremonyHarness();
-    const { seen, hook } = createHook();
-
-    return Effect.gen(function* () {
-      const registration = yield* beginRegistration({ userId: 'user-1', username: 'Ann' });
-      const { credential } = yield* Effect.promise(() =>
-        harness.authenticator.register(registration.options),
-      );
-      const { input } = yield* startSignIn(harness, credential);
-
-      const tag = yield* failureTagOf(finishAuthentication(input, hook));
-
-      assert.strictEqual(tag, 'PasskeyUnknownCredential');
-      assert.deepStrictEqual(seen, []);
-      assert.deepStrictEqual(writeCalls(harness.store), []);
-    }).pipe(Effect.provide(harness.layer));
-  });
 });
 
 /** Sign-ins that do not verify against what is stored. Core's tests have every other reason. */
@@ -236,73 +189,61 @@ const refusedSignIns: ReadonlyArray<{
   { label: 'with a counter equal to the stored 5', storedCounter: 5, overrides: { counter: 5 } },
 ];
 
+/** Answers the same challenge again, now with a response that is right. */
+const retry = (
+  harness: CeremonyHarness,
+  credential: SoftCredential,
+  challenge: Effect.Success<ReturnType<typeof beginAuthentication>>,
+) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.promise(() =>
+      harness.authenticator.authenticate(challenge.options, credential),
+    );
+    return yield* failureTagOf(
+      finishAuthentication({ challengeId: challenge.challengeId, response }, createHook().hook),
+    );
+  });
+
 describe('a sign-in that does not verify', () => {
   it.effect.each(refusedSignIns)(
-    'fails with PasskeyVerificationFailed and changes nothing $label',
+    'fails with PasskeyVerificationFailed, changes nothing and uses up the challenge $label',
     ({ storedCounter, overrides }) => {
       const harness = createCeremonyHarness();
       const { seen, hook } = createHook();
 
       return Effect.gen(function* () {
         const { credential, passkey } = yield* seedPasskey(harness, { counter: storedCounter });
-        const { input } = yield* startSignIn(harness, credential, overrides);
+        const { challenge, input } = yield* startSignIn(harness, credential, overrides);
 
         const tag = yield* failureTagOf(finishAuthentication(input, hook));
 
         assert.strictEqual(tag, 'PasskeyVerificationFailed');
+        assert.strictEqual(yield* retry(harness, credential, challenge), 'PasskeyChallengeInvalid');
         assert.deepStrictEqual([...harness.store.passkeys.values()], [passkey]);
         assert.deepStrictEqual(writeCalls(harness.store), []);
+        assert.deepStrictEqual(harness.runs, []);
         assert.deepStrictEqual(seen, []);
       }).pipe(Effect.provide(harness.layer));
     },
   );
 });
 
-describe('the challenge after a failed sign-in', () => {
-  /** Answers the same challenge again, now with a response that is right. */
-  const retry = (
-    harness: CeremonyHarness,
-    credential: SoftCredential,
-    challenge: Effect.Success<ReturnType<typeof beginAuthentication>>,
-  ) =>
-    Effect.gen(function* () {
-      const response = yield* Effect.promise(() =>
-        harness.authenticator.authenticate(challenge.options, credential),
-      );
-      return yield* failureTagOf(
-        finishAuthentication({ challengeId: challenge.challengeId, response }, createHook().hook),
-      );
-    });
-
-  it.effect.each(refusedSignIns)(
-    'is used up after a sign-in $label',
-    ({ storedCounter, overrides }) => {
-      const harness = createCeremonyHarness();
-
-      return Effect.gen(function* () {
-        const { credential } = yield* seedPasskey(harness, { counter: storedCounter });
-        const { challenge, input } = yield* startSignIn(harness, credential, overrides);
-        const tag = yield* failureTagOf(finishAuthentication(input, createHook().hook));
-        assert.strictEqual(tag, 'PasskeyVerificationFailed');
-
-        assert.strictEqual(yield* retry(harness, credential, challenge), 'PasskeyChallengeInvalid');
-        assert.deepStrictEqual(writeCalls(harness.store), []);
-      }).pipe(Effect.provide(harness.layer));
-    },
-  );
-
-  it.effect('is used up after PasskeyUnknownCredential', () => {
+describe('an unknown credential', () => {
+  it.effect('fails with PasskeyUnknownCredential and uses up the challenge', () => {
     const harness = createCeremonyHarness();
+    const { seen, hook } = createHook();
 
     return Effect.gen(function* () {
       const { credential } = yield* seedPasskey(harness);
       const other = yield* beginRegistration({ userId: 'user-2', username: 'Bob' });
       const unstored = yield* Effect.promise(() => harness.authenticator.register(other.options));
       const { challenge, input } = yield* startSignIn(harness, unstored.credential);
-      const tag = yield* failureTagOf(finishAuthentication(input, createHook().hook));
-      assert.strictEqual(tag, 'PasskeyUnknownCredential');
 
+      const tag = yield* failureTagOf(finishAuthentication(input, hook));
+
+      assert.strictEqual(tag, 'PasskeyUnknownCredential');
       assert.strictEqual(yield* retry(harness, credential, challenge), 'PasskeyChallengeInvalid');
+      assert.deepStrictEqual(seen, []);
       assert.deepStrictEqual(writeCalls(harness.store), []);
     }).pipe(Effect.provide(harness.layer));
   });
@@ -394,22 +335,35 @@ describe('the hook and the counter update', () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
-  it.effect('fails verification and runs no hook when updateCounter answers false', () => {
-    const harness = createCeremonyHarness({
-      storeOverrides: { updateCounter: () => Effect.succeed(false) },
-    });
-    const { seen, hook } = createHook();
+  it.effect(
+    'fails verification, warns once and runs no hook when updateCounter answers false',
+    () => {
+      const harness = createCeremonyHarness({
+        storeOverrides: { updateCounter: () => Effect.succeed(false) },
+      });
+      const { seen, hook } = createHook();
+      const recorder = createLogRecorder();
 
-    return Effect.gen(function* () {
-      const { credential } = yield* seedPasskey(harness);
-      const { input } = yield* startSignIn(harness, credential);
+      return Effect.gen(function* () {
+        const { credential } = yield* seedPasskey(harness);
+        const { input } = yield* startSignIn(harness, credential);
 
-      const tag = yield* failureTagOf(finishAuthentication(input, hook));
+        const tag = yield* failureTagOf(
+          finishAuthentication(input, hook).pipe(Effect.provide(recorder.layer)),
+        );
 
-      assert.strictEqual(tag, 'PasskeyVerificationFailed');
-      assert.deepStrictEqual(seen, []);
-    }).pipe(Effect.provide(harness.layer));
-  });
+        assert.strictEqual(tag, 'PasskeyVerificationFailed');
+        assert.deepStrictEqual(seen, []);
+        assert.deepStrictEqual(
+          recorder.entries.map((entry) => entry.level),
+          ['Warn'],
+        );
+        assert.isTrue(
+          recorder.entries[0]?.message.startsWith('passkeys: PasskeyVerificationFailed: '),
+        );
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
 });
 
 describe('a store that answers what the port does not allow', () => {
@@ -446,33 +400,6 @@ describe('a store that answers what the port does not allow', () => {
 
       assert.deepStrictEqual(seen, []);
       assert.deepStrictEqual(writeCalls(harness.store), []);
-    }).pipe(Effect.provide(harness.layer));
-  });
-});
-
-describe('the log of a refused sign-in', () => {
-  it.effect('logs one warning for a counter that updateCounter refuses', () => {
-    const harness = createCeremonyHarness({
-      storeOverrides: { updateCounter: () => Effect.succeed(false) },
-    });
-    const recorder = createLogRecorder();
-
-    return Effect.gen(function* () {
-      const { credential } = yield* seedPasskey(harness);
-      const { input } = yield* startSignIn(harness, credential);
-
-      const tag = yield* failureTagOf(
-        finishAuthentication(input, createHook().hook).pipe(Effect.provide(recorder.layer)),
-      );
-
-      assert.strictEqual(tag, 'PasskeyVerificationFailed');
-      assert.deepStrictEqual(
-        recorder.entries.map((entry) => entry.level),
-        ['Warn'],
-      );
-      assert.isTrue(
-        recorder.entries[0]?.message.startsWith('passkeys: PasskeyVerificationFailed: '),
-      );
     }).pipe(Effect.provide(harness.layer));
   });
 });

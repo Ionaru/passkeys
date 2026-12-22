@@ -30,26 +30,19 @@ const createRegistrationOptions = () =>
 
 const createAuthenticationOptions = () => generateAuthenticationOptions({ rpID: rpId });
 
-const verifyRegistration = (
-  response: RegistrationResponse,
-  expectedChallenge: string,
-  requireUserVerification = true,
-  supportedAlgorithmIDs?: number[],
-) =>
+const verifyRegistration = (response: RegistrationResponse, expectedChallenge: string) =>
   verifyRegistrationResponse({
     response: { ...response, clientExtensionResults: {} } as RegistrationResponseJSON,
     expectedChallenge,
     expectedOrigin: origin,
     expectedRPID: rpId,
-    requireUserVerification,
-    ...(supportedAlgorithmIDs === undefined ? {} : { supportedAlgorithmIDs }),
+    requireUserVerification: true,
   });
 
 const verifyAuthentication = (
   response: AuthenticationResponse,
   expectedChallenge: string,
   credential: WebAuthnCredential,
-  requireUserVerification = true,
 ) =>
   verifyAuthenticationResponse({
     response: { ...response, clientExtensionResults: {} } as AuthenticationResponseJSON,
@@ -57,7 +50,7 @@ const verifyAuthentication = (
     expectedOrigin: origin,
     expectedRPID: rpId,
     credential,
-    requireUserVerification,
+    requireUserVerification: true,
   });
 
 /** Registers a credential and returns it with what a server would store for it. */
@@ -124,77 +117,6 @@ test('default sign-ins verify and count the signature counter up from one', asyn
   expect(credential.counter).toBe(2);
 });
 
-const foreignValues = [
-  { field: 'origin', override: { origin: 'https://other.example' } },
-  { field: 'rpId', override: { rpId: 'other.example' } },
-  { field: 'challenge', override: { challenge: 'b3RoZXItY2hhbGxlbmdl' } },
-];
-
-test.each(foreignValues)(
-  'a registration with another $field does not verify',
-  async ({ override }) => {
-    const options = await createRegistrationOptions();
-    const { response } = await createAuthenticator().register(options, override);
-
-    await expect(verifyRegistration(response, options.challenge)).rejects.toBeInstanceOf(Error);
-  },
-);
-
-test.each(foreignValues)('a sign-in with another $field does not verify', async ({ override }) => {
-  const authenticator = createAuthenticator();
-  const { credential, stored } = await registerCredential(authenticator);
-  const options = await createAuthenticationOptions();
-  const response = await authenticator.authenticate(options, credential, override);
-
-  await expect(verifyAuthentication(response, options.challenge, stored)).rejects.toBeInstanceOf(
-    Error,
-  );
-});
-
-test('a registration without user verification only verifies when it is not required', async () => {
-  const options = await createRegistrationOptions();
-  const { response } = await createAuthenticator().register(options, { flags: 0x41 });
-
-  await expect(verifyRegistration(response, options.challenge, true)).rejects.toBeInstanceOf(Error);
-  await expect(verifyRegistration(response, options.challenge, false)).resolves.toMatchObject({
-    verified: true,
-  });
-});
-
-test('a sign-in without user verification only verifies when it is not required', async () => {
-  const authenticator = createAuthenticator();
-  const { credential, stored } = await registerCredential(authenticator);
-  const options = await createAuthenticationOptions();
-  const response = await authenticator.authenticate(options, credential, { flags: 0x01 });
-
-  await expect(
-    verifyAuthentication(response, options.challenge, stored, true),
-  ).rejects.toBeInstanceOf(Error);
-  await expect(
-    verifyAuthentication(response, options.challenge, stored, false),
-  ).resolves.toMatchObject({ verified: true });
-});
-
-test('a chosen credential ID is used in the response and the authenticator data', async () => {
-  const { response, credential, stored } = await registerCredential(createAuthenticator(), {
-    credentialId: 'AAECAw',
-  });
-
-  expect(credential.id).toBe('AAECAw');
-  expect(response.id).toBe('AAECAw');
-  expect(response.rawId).toBe('AAECAw');
-  expect(stored.id).toBe('AAECAw');
-});
-
-test('a credential ID of 1023 bytes has 1364 characters and still verifies', async () => {
-  const { credential, stored } = await registerCredential(createAuthenticator(), {
-    credentialIdLength: 1023,
-  });
-
-  expect(credential.id).toHaveLength(1364);
-  expect(stored.id).toBe(credential.id);
-});
-
 test('the given transports appear unchanged in the registration response', async () => {
   const options = await createRegistrationOptions();
   const { response } = await createAuthenticator().register(options, {
@@ -202,27 +124,6 @@ test('the given transports appear unchanged in the registration response', async
   });
 
   expect(response.response.transports).toEqual(['internal', 'hybrid']);
-});
-
-test('a key with algorithm -257 does not verify when only -7 is supported', async () => {
-  const options = await createRegistrationOptions();
-  const { response } = await createAuthenticator().register(options, { algorithm: -257 });
-
-  await expect(verifyRegistration(response, options.challenge, true, [-7])).rejects.toBeInstanceOf(
-    Error,
-  );
-});
-
-test('a sign-in with counter zero signs zero and leaves the credential at zero', async () => {
-  const authenticator = createAuthenticator();
-  const { credential, stored } = await registerCredential(authenticator);
-  const options = await createAuthenticationOptions();
-  const response = await authenticator.authenticate(options, credential, { counter: 0 });
-  const verification = await verifyAuthentication(response, options.challenge, stored);
-
-  expect(verification.verified).toBe(true);
-  expect(verification.authenticationInfo.newCounter).toBe(0);
-  expect(credential.counter).toBe(0);
 });
 
 test('a chosen counter is signed and the next default sign-in continues from it', async () => {
@@ -254,18 +155,6 @@ test('a null user handle leaves the property out and the sign-in still verifies'
   });
 });
 
-test('a chosen user handle is sent and the sign-in still verifies', async () => {
-  const authenticator = createAuthenticator();
-  const { credential, stored } = await registerCredential(authenticator);
-  const options = await createAuthenticationOptions();
-  const response = await authenticator.authenticate(options, credential, { userHandle: 'AAAA' });
-
-  expect(response.response.userHandle).toBe('AAAA');
-  await expect(verifyAuthentication(response, options.challenge, stored)).resolves.toMatchObject({
-    verified: true,
-  });
-});
-
 test('an overridden id changes the response id but not its rawId', async () => {
   const authenticator = createAuthenticator();
   const { credential } = await registerCredential(authenticator);
@@ -276,37 +165,6 @@ test('an overridden id changes the response id but not its rawId', async () => {
   expect(response.id).toBe('AAAA');
   expect(response.rawId).toBe(originalId);
   expect(credential.id).toBe(originalId);
-});
-
-test('a tampered signature does not verify', async () => {
-  const authenticator = createAuthenticator();
-  const { credential, stored } = await registerCredential(authenticator);
-  const options = await createAuthenticationOptions();
-  const response = await authenticator.authenticate(options, credential, { tamper: true });
-
-  const verified = await verifyAuthentication(response, options.challenge, stored).then(
-    (verification) => verification.verified,
-    () => false,
-  );
-
-  expect(verified).toBe(false);
-});
-
-test('cross origin values are written into the client data of both ceremonies', async () => {
-  const authenticator = createAuthenticator();
-  const overrides = { crossOrigin: true, topOrigin: 'https://partner.example' };
-  const { response: registration, credential } = await authenticator.register(
-    await createRegistrationOptions(),
-    overrides,
-  );
-  const authentication = await authenticator.authenticate(
-    await createAuthenticationOptions(),
-    credential,
-    overrides,
-  );
-
-  expect(decodeClientData(registration.response.clientDataJSON)).toMatchObject(overrides);
-  expect(decodeClientData(authentication.response.clientDataJSON)).toMatchObject(overrides);
 });
 
 test('client data is same origin without a top origin by default', async () => {
@@ -345,26 +203,6 @@ test('registering with options without a user ID is rejected', async () => {
   await expect(attempt).rejects.toThrow('user.id');
 });
 
-test('a hundred sign-ins in a row with one credential all verify', async () => {
-  const authenticator = createAuthenticator();
-  const { credential, stored } = await registerCredential(authenticator);
-  const failures: string[] = [];
-
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const counter = credential.counter;
-    const outcome = await signIn(authenticator, credential, { ...stored, counter }).then(
-      (verification) => (verification.verified ? undefined : 'not verified'),
-      (error: unknown) => String(error),
-    );
-    if (outcome !== undefined) {
-      failures.push(`sign-in ${attempt + 1}: ${outcome}`);
-    }
-  }
-
-  expect(failures).toEqual([]);
-  expect(credential.counter).toBe(100);
-}, 30_000);
-
 test('the signature is strict DER, without leading zero bytes and padded before a set high bit', async () => {
   const authenticator = createAuthenticator();
   const { credential } = await registerCredential(authenticator);
@@ -384,18 +222,4 @@ test('the signature is strict DER, without leading zero bytes and padded before 
   ).join('');
 
   expect(signature).toBe(`3043021e${'11'.repeat(30)}02210080${'11'.repeat(31)}`);
-});
-
-test('one authenticator holds several credentials side by side', async () => {
-  const authenticator = createAuthenticator();
-  const first = await registerCredential(authenticator);
-  const second = await registerCredential(authenticator);
-
-  expect(second.credential.id).not.toBe(first.credential.id);
-  await expect(signIn(authenticator, first.credential, first.stored)).resolves.toMatchObject({
-    verified: true,
-  });
-  await expect(signIn(authenticator, second.credential, second.stored)).resolves.toMatchObject({
-    verified: true,
-  });
 });

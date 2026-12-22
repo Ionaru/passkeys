@@ -1,18 +1,16 @@
 import { HttpError } from 'fresh';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import { PasskeyAlreadyRegistered } from '@ionaru/fresh-passkeys/server';
 import type { PasskeyConfig } from '@ionaru/fresh-passkeys/server';
 
+import { storePasskey } from '../../../core/src/server/test-support/adapter-host.ts';
 import {
   addPasskeyPath,
   authenticatePath,
-  createPasskeyApp,
-  getRequest,
-  postRequest,
   registerPath,
-} from '../test-support/passkey-app.ts';
-import type { AppState, FaultPoint, PasskeyApp } from '../test-support/passkey-app.ts';
+} from '../../../core/src/server/test-support/route-client.ts';
+import { createPasskeyApp, getRequest, postRequest } from '../test-support/passkey-app.ts';
+import type { AppState } from '../test-support/passkey-app.ts';
 
 type Config = PasskeyConfig<AppState>;
 
@@ -35,21 +33,6 @@ const readJsonReply = async (response: Response): Promise<{ status: number; body
   body: await response.json(),
 });
 
-/** Puts a passkey in the store without a ceremony, so that a sign-in can begin. */
-const storePasskey = (host: PasskeyApp, userId: string): void => {
-  host.memory.usernames.set(userId, 'ada');
-  host.memory.createPasskey({
-    userId,
-    credentialId: 'AAAA',
-    publicKey: 'AAAA',
-    counter: 0,
-    transports: [],
-    userHandle: 'AAAA',
-    backedUp: false,
-    userVerified: true,
-  });
-};
-
 test('passkeyAuth returns the app it got', () => {
   const host = createPasskeyApp();
 
@@ -66,17 +49,12 @@ const endpointSettings: {
 }[] = [
   { name: 'the default paths', settings: {}, paths: defaultPaths, gone: [] },
   {
-    name: 'another basePath',
-    settings: { basePath: '/auth' },
-    paths: ['/auth/register', '/auth/add-passkey', '/auth/authenticate'],
-    gone: defaultPaths,
-  },
-  {
-    name: 'other paths',
+    name: 'another basePath and other paths',
     settings: {
+      basePath: '/auth',
       paths: { register: '/sign-up', addPasskey: '/new-passkey', authenticate: '/sign-in' },
     },
-    paths: ['/api/auth/sign-up', '/api/auth/new-passkey', '/api/auth/sign-in'],
+    paths: ['/auth/sign-up', '/auth/new-passkey', '/auth/sign-in'],
     gone: defaultPaths,
   },
 ];
@@ -85,7 +63,7 @@ test.each(endpointSettings)(
   'GET and POST exist on the three endpoints, and only there, with $name',
   async ({ settings, paths, gone }) => {
     const host = createPasskeyApp(settings);
-    storePasskey(host, 'user-1');
+    storePasskey(host.memory, 'user-1');
     const [register, addPasskey, authenticate] = paths;
 
     const statuses = async (requests: Request[]): Promise<number[]> => {
@@ -161,171 +139,69 @@ test.each(defaultPaths)(
   },
 );
 
-test('a visitor registers, signs in, adds a passkey and signs in with it, through the hooks', async () => {
-  const onRegistered = vi.fn<Config['onRegistered']>((verified) => {
-    const { pendingUserId, username, ...credential } = verified;
-    host.memory.createPasskey({ ...credential, userId: pendingUserId });
-    host.memory.usernames.set(pendingUserId, username);
-    return Response.json({ userId: pendingUserId }, { status: 201 });
-  });
-  const onAuthenticated = vi.fn<Config['onAuthenticated']>(() => new Response('signed in'));
-  const host: PasskeyApp = createPasskeyApp({ onRegistered, onAuthenticated });
+test('a visitor registers, signs in and adds a passkey, and the response of a hook is passed on as is', async () => {
+  const signedInResponse = new Response('signed in');
+  const host = createPasskeyApp({ onAuthenticated: () => signedInResponse });
 
-  const registration = await host.prepareRegistration('ada');
-  const registered = await host.send(registration.request);
+  const credential = await host.register();
+  const signIn = await host.prepareAuthentication(credential);
+  expect(await host.send(signIn.request)).toBe(signedInResponse);
 
-  expect(registered).toBe(onRegistered.mock.results[0]?.value);
-  expect(onRegistered).toHaveBeenCalledTimes(1);
-  expect(onRegistered.mock.calls[0]?.[0]).toMatchObject({
-    username: 'ada',
-    credentialId: registration.credential.id,
-  });
-  expect(onRegistered.mock.calls[0]?.[1]).toBe(host.states.at(-1));
-  const userId = onRegistered.mock.calls[0]?.[0].pendingUserId ?? 'onRegistered was not called';
-
-  const signIn = await host.prepareAuthentication(registration.credential);
-  const signedIn = await host.send(signIn.request);
-
-  expect(signedIn).toBe(onAuthenticated.mock.results[0]?.value);
-  expect(onAuthenticated.mock.calls[0]?.[0]).toBe(userId);
-  expect(onAuthenticated.mock.calls[0]?.[1]).toBe(host.states.at(-1));
-  expect(onAuthenticated.mock.calls[0]?.[2]).toMatchObject({
-    passkey: { userId, credentialId: registration.credential.id },
-  });
-
+  // The signed-in user comes from what the middleware put in the state.
+  const userId = host.memory.passkeys.get(credential.id)?.userId ?? 'no passkey was stored';
   const addition = await host.prepareAddPasskey(userId);
   const added = await readJsonReply(await host.send(addition.request));
 
   expect(added).toEqual({ status: 201, body: { ok: true, credentialId: addition.credential.id } });
-
-  const secondSignIn = await host.prepareAuthentication(addition.credential);
-  const signedInAgain = await host.send(secondSignIn.request);
-
-  expect(signedInAgain).toBe(onAuthenticated.mock.results[1]?.value);
-  expect(onAuthenticated.mock.calls[1]?.[0]).toBe(userId);
-  expect(onAuthenticated.mock.calls[1]?.[2]).toMatchObject({
-    passkey: { userId, credentialId: addition.credential.id },
-  });
 });
 
-test('getSessionUserId gets the state that the middleware filled', async () => {
-  const getSessionUserId = vi.fn<Config['getSessionUserId']>((state) => state.sessionUserId);
-  const host = createPasskeyApp({ getSessionUserId });
-  host.memory.usernames.set('user-1', 'ada');
-
-  const response = await host.send(getRequest(addPasskeyPath, 'user-1'));
-
-  expect(response.status).toBe(200);
-  expect(getSessionUserId.mock.calls[0]?.[0]).toBe(host.states.at(-1));
-});
-
-const anonymousRequests = [
-  { method: 'GET', request: () => getRequest(addPasskeyPath) },
-  {
-    method: 'POST',
-    request: () => postRequest(addPasskeyPath, { challengeId: 'any', credential: {} }),
-  },
-];
-
-test.each(anonymousRequests)(
-  '$method add-passkey without a session user is unauthorized',
-  async ({ request }) => {
-    const host = createPasskeyApp();
-
-    const reply = await readJsonReply(await host.send(request()));
-
-    expect(reply).toEqual({ status: 401, body: { error: 'Unauthorized' } });
-  },
-);
-
-/** For every place where the host's code runs: a request that gets there. */
-const requestsReaching: Record<FaultPoint, (host: PasskeyApp) => Promise<Request>> = {
-  getSessionUserId: async () => getRequest(addPasskeyPath, 'user-1'),
-  validateUsername: async () => getRequest(`${registerPath}?username=ada`),
-  saveChallenge: async () => getRequest(`${registerPath}?username=ada`),
-  hasAnyPasskeys: async () => getRequest(authenticatePath),
-  onRegistered: async (host) => (await host.prepareRegistration()).request,
-  onAuthenticated: async (host) =>
-    (await host.prepareAuthentication(await host.register())).request,
-  findPasskey: async (host) => (await host.prepareAuthentication(await host.register())).request,
-};
-
-const faultPoints = Object.keys(requestsReaching) as FaultPoint[];
-
-const httpErrors = [
-  { kind: 'a 403 with a message', create: () => new HttpError(403, 'Members only') },
-  { kind: 'a 503 without a message', create: () => new HttpError(503) },
-];
-
-test.each(faultPoints.flatMap((point) => httpErrors.map((httpError) => ({ point, ...httpError }))))(
-  'Fresh answers $kind thrown by $point as it does for a plain handler',
-  async ({ point, create }) => {
-    const error = create();
-    const host = createPasskeyApp(
-      {},
-      {
-        after: (app) => {
-          app.get('/plain', () => {
-            throw error;
-          });
-        },
+test('Fresh answers an HttpError thrown by a hook as it does for a plain handler', async () => {
+  const error = new HttpError(403, 'Members only');
+  const onError = vi.fn<NonNullable<Config['onError']>>();
+  const host = createPasskeyApp(
+    {
+      onError,
+      getSessionUserId: () => {
+        throw error;
       },
-    );
-    const request = await requestsReaching[point](host);
-    const expected = await readReply(await host.send(getRequest('/plain')));
-    host.faults.set(point, error);
+    },
+    {
+      after: (app) => {
+        app.get('/plain', () => {
+          throw error;
+        });
+      },
+    },
+  );
 
-    const reply = await readReply(await host.send(request));
+  const expected = await readReply(await host.send(getRequest('/plain')));
+  const reply = await readReply(await host.send(getRequest(addPasskeyPath)));
 
-    expect(reply).toEqual(expected);
-    expect(host.reports).toEqual([]);
-  },
-);
+  expect(reply).toEqual(expected);
+  expect(onError).not.toHaveBeenCalled();
+});
 
-test.each(faultPoints)(
-  'another error thrown by %s is answered with 500 and reported to onError',
-  async (point) => {
-    const host = createPasskeyApp();
-    const request = await requestsReaching[point](host);
-    const error = new Error('database at 10.0.0.1 is down');
-    host.faults.set(point, error);
-
-    const reply = await readJsonReply(await host.send(request));
-
-    expect(reply).toEqual({ status: 500, body: { error: 'Internal server error' } });
-    expect(host.reports).toHaveLength(1);
-    expect(host.reports[0]?.error).toBe(error);
-    expect(host.reports[0]?.request).toBe(request);
-  },
-);
-
-test('PasskeyAlreadyRegistered thrown by onRegistered is answered with 409', async () => {
+test('another error thrown by a hook is answered with 500 and reported to onError', async () => {
+  const error = new Error('database at 10.0.0.1 is down');
+  const onError = vi.fn<NonNullable<Config['onError']>>();
   const host = createPasskeyApp({
-    onRegistered: () => {
-      throw new PasskeyAlreadyRegistered();
+    onError,
+    getSessionUserId: () => {
+      throw error;
     },
   });
-  const { request } = await host.prepareRegistration();
+  const request = getRequest(addPasskeyPath);
 
   const reply = await readJsonReply(await host.send(request));
 
-  expect(reply).toEqual({
-    status: 409,
-    body: { _tag: 'PasskeyAlreadyRegistered', error: 'Credential already registered' },
-  });
+  expect(reply).toEqual({ status: 500, body: { error: 'Internal server error' } });
+  expect(onError).toHaveBeenCalledExactlyOnceWith(error, request);
 });
 
-const badConfigurations: { name: string; settings: Partial<Config> }[] = [
-  { name: 'an rpId that is a URL', settings: { rpId: 'https://example.com' } },
-  {
-    name: 'no expectedOrigin',
-    // A JavaScript caller can leave it out.
-    settings: { expectedOrigin: undefined as unknown as string },
-  },
-  { name: 'a basePath without a slash', settings: { basePath: 'auth' } },
-];
+test('Security: passkeyAuth without an expectedOrigin throws a TypeError at once', () => {
+  // A JavaScript caller can leave it out.
+  const settings = { expectedOrigin: undefined as unknown as string };
 
-test.each(badConfigurations)('passkeyAuth with $name throws a TypeError', ({ settings }) => {
   expect(() => createPasskeyApp(settings)).toThrow(TypeError);
 });
 

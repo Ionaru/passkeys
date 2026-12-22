@@ -19,7 +19,7 @@ import {
 
 import { passkeyLimits } from '../api/limits.ts';
 import type { AuthenticationOptions, RegistrationOptions } from '../api/types.ts';
-import { PasskeyError } from './errors.ts';
+import { PasskeyError, verificationFailed } from './errors.ts';
 import type { RelyingPartyConfig } from './relying-party.ts';
 import {
   filterTransports,
@@ -113,7 +113,8 @@ export async function createRegistrationOptions(
       residentKey: 'required',
       userVerification: config.userVerification ?? 'required',
     },
-    excludeCredentials: (input.excludeCredentials ?? []).map((passkey) => {
+    // Chromium refuses a list of more than 64.
+    excludeCredentials: (input.excludeCredentials ?? []).slice(0, 64).map((passkey) => {
       const transports = filterTransports(passkey.transports);
       return { id: passkey.credentialId, ...(transports.length > 0 && { transports }) };
     }),
@@ -190,8 +191,8 @@ function withoutAttestation(attestationObject: string): string {
 /**
  * Verifies the browser's response to a registration.
  *
- * Throws `PasskeyCredentialIdTooLong` or `PasskeyVerificationFailed`. The credential ID is chosen by the client: before
- * storing the result, make sure no user has it yet.
+ * Throws a `PasskeyError` with the tag `PasskeyCredentialIdTooLong` or `PasskeyVerificationFailed`. The credential ID is
+ * chosen by the client: before storing the result, make sure no user has it yet.
  */
 export async function verifyRegistration(
   config: RelyingPartyConfig,
@@ -216,18 +217,14 @@ export async function verifyRegistration(
     }),
   );
   if (!verification.verified) {
-    throw new PasskeyError('PasskeyVerificationFailed', {
-      cause: new Error('The attestation is not valid'),
-    });
+    throw verificationFailed('The attestation is not valid');
   }
 
   const { credential, credentialBackedUp, userVerified } = verification.registrationInfo;
   // The library compares the response's `id` with its `rawId` only, never with the ID inside the authenticator data,
   // which is the one that gets stored.
   if (credential.id !== response.id) {
-    throw new PasskeyError('PasskeyVerificationFailed', {
-      cause: new Error('The credential ID does not match the authenticator data'),
-    });
+    throw verificationFailed('The credential ID does not match the authenticator data');
   }
   return {
     credentialId: credential.id,
@@ -266,9 +263,9 @@ function readStoredPublicKey(passkey: StoredPasskey): Uint8Array<ArrayBuffer> {
 /**
  * Verifies the browser's response to a sign-in against the stored passkey.
  *
- * Throws `PasskeyVerificationFailed`. Any other error is a server fault, such as a corrupt stored passkey. When both the
- * passkey and the response have a user handle they must be equal. A response without one is accepted: the signature
- * does not cover the user handle, so an attacker would just leave it out.
+ * Throws a `PasskeyError` with the tag `PasskeyVerificationFailed`. Any other error is a server fault, such as a corrupt
+ * stored passkey. When both the passkey and the response have a user handle they must be equal. A response without one is
+ * accepted: the signature does not cover the user handle, so an attacker would just leave it out.
  */
 export async function verifyAuthentication(
   config: RelyingPartyConfig,
@@ -283,9 +280,7 @@ export async function verifyAuthentication(
 
   const { userHandle } = response.response;
   if (passkey.userHandle && userHandle !== undefined && userHandle !== passkey.userHandle) {
-    throw new PasskeyError('PasskeyVerificationFailed', {
-      cause: new Error('The user handle does not belong to the stored passkey'),
-    });
+    throw verificationFailed('The user handle does not belong to the stored passkey');
   }
 
   const verification = await runVerification(config, response.response.clientDataJSON, () =>
@@ -297,9 +292,7 @@ export async function verifyAuthentication(
     }),
   );
   if (!verification.verified) {
-    throw new PasskeyError('PasskeyVerificationFailed', {
-      cause: new Error('The signature is not valid'),
-    });
+    throw verificationFailed('The signature is not valid');
   }
 
   const { newCounter, userVerified, credentialBackedUp } = verification.authenticationInfo;

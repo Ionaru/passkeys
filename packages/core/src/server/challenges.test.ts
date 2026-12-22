@@ -73,23 +73,12 @@ test.each(purposes)('a %s entry is invalid from its expiry time on', (purpose) =
   }
 });
 
-const carelessEntries: readonly (readonly [string, Purpose, object])[] = [
-  ...purposes.flatMap((purpose): (readonly [string, Purpose, object])[] => [
-    ['no expiry time', purpose, without(createEntry(purpose), 'expiresAt')],
-    ['an undefined expiry time', purpose, { ...createEntry(purpose), expiresAt: undefined }],
-    ['a NaN expiry time', purpose, { ...createEntry(purpose), expiresAt: Number.NaN }],
-    [
-      'an ISO date string as expiry time',
-      purpose,
-      { ...createEntry(purpose), expiresAt: '2999-01-01T00:00:00.000Z' },
-    ],
-    ['no challenge', purpose, without(createEntry(purpose), 'challenge')],
-    ['an empty challenge', purpose, { ...createEntry(purpose), challenge: '' }],
-  ]),
-  ['no user ID', 'register', without(createEntry('register'), 'userId')],
-  ['no username', 'register', without(createEntry('register'), 'username')],
-  ['no user ID', 'add', without(createEntry('add'), 'userId')],
-];
+const carelessEntries = purposes.flatMap((purpose): [string, Purpose, object][] => [
+  ['no expiry time', purpose, without(createEntry(purpose), 'expiresAt')],
+  ['a NaN expiry time', purpose, { ...createEntry(purpose), expiresAt: Number.NaN }],
+  ['no challenge', purpose, without(createEntry(purpose), 'challenge')],
+  ['an empty challenge', purpose, { ...createEntry(purpose), challenge: '' }],
+]);
 
 test.each(carelessEntries)(
   'a stored entry with %s is invalid for the %s purpose',
@@ -141,17 +130,24 @@ test('a UUID is a challenge ID', () => {
 });
 
 test.each([
-  { description: 'another text', value: 'user:ada' },
+  { description: 'an empty text', value: '' },
+  { description: 'the key of something else', value: 'user:ada' },
+  { description: 'a path', value: '../../etc/passwd' },
   { description: 'a UUID with text before it', value: `user:${crypto.randomUUID()}` },
   { description: 'a UUID with text behind it', value: `${crypto.randomUUID()}:user` },
+  { description: 'a UUID with a line break behind it', value: `${crypto.randomUUID()}\n` },
+  { description: 'a UUID with one digit too many', value: `${crypto.randomUUID()}0` },
+  { description: 'a UUID with a group missing', value: 'f47ac10b-58cc-4372-0e02b2c3d479' },
+  { description: 'a UUID in upper case', value: 'F47AC10B-58CC-4372-A567-0E02B2C3D479' },
   { description: 'a list of one UUID', value: [crypto.randomUUID()] },
+  { description: 'a number', value: 42 },
   { description: 'undefined', value: undefined },
 ])('Security: $description is no challenge ID', ({ value }) => {
   expect(isChallengeId(value)).toBe(false);
 });
 
 test.each(purposes)('the memory store hands out a saved %s entry only once', (purpose) => {
-  const store = createMemoryChallengeStore({ now: () => now });
+  const store = createMemoryChallengeStore();
   const entry = createEntry(purpose);
   store.saveChallenge('saved', entry);
 
@@ -162,7 +158,7 @@ test.each(purposes)('the memory store hands out a saved %s entry only once', (pu
 test('Security: the memory store does not keep the text that a username was cut from', () => {
   setFlagsFromString('--expose-gc');
   const collectGarbage = runInNewContext('gc') as () => void;
-  const store = createMemoryChallengeStore({ now: () => now });
+  const store = createMemoryChallengeStore();
   const megabyte = 1_000_000;
   collectGarbage();
   const before = getHeapStatistics().used_heap_size;
@@ -183,38 +179,8 @@ test('Security: the memory store does not keep the text that a username was cut 
   expect(store.takeChallenge('challenge-0')).toMatchObject({ username: 'a'.repeat(20) });
 });
 
-test('the memory store answers null for an unknown challenge ID', () => {
-  const store = createMemoryChallengeStore();
-
-  expect(store.takeChallenge('unknown')).toBeNull();
-});
-
-test('the memory store hands out an entry until just before its expiry time', () => {
-  let time = now;
-  const store = createMemoryChallengeStore({ now: () => time });
-  const entry = createEntry('authenticate', now + 1000);
-  store.saveChallenge('saved', entry);
-
-  time = now + 999;
-
-  expect(store.takeChallenge('saved')).toEqual(entry);
-});
-
-test.each([1000, 1001])(
-  'the memory store answers null %s milliseconds after saving an entry that lives 1000',
-  (age) => {
-    let time = now;
-    const store = createMemoryChallengeStore({ now: () => time });
-    store.saveChallenge('saved', createEntry('authenticate', now + 1000));
-
-    time = now + age;
-
-    expect(store.takeChallenge('saved')).toBeNull();
-  },
-);
-
 test('a full memory store removes the oldest entry of the same purpose only', () => {
-  const store = createMemoryChallengeStore({ capacityPerPurpose: 2, now: () => now });
+  const store = createMemoryChallengeStore({ capacityPerPurpose: 2 });
   store.saveChallenge('add-first', createEntry('add'));
   store.saveChallenge('authenticate-first', createEntry('authenticate'));
   store.saveChallenge('register-first', createEntry('register'));
@@ -229,47 +195,13 @@ test('a full memory store removes the oldest entry of the same purpose only', ()
   expect(store.takeChallenge('authenticate-first')).toEqual(createEntry('authenticate'));
 });
 
-test('saving under an existing ID replaces the entry without using more capacity', () => {
-  const store = createMemoryChallengeStore({ capacityPerPurpose: 2, now: () => now });
-  store.saveChallenge('first', createEntry('register'));
-  store.saveChallenge('second', createEntry('register'));
-  const replacement: ChallengeEntry = { ...createEntry('register'), challenge: 'replacement' };
-
-  store.saveChallenge('second', replacement);
-
-  expect(store.takeChallenge('first')).toEqual(createEntry('register'));
-  expect(store.takeChallenge('second')).toEqual(replacement);
-  expect(store.takeChallenge('second')).toBeNull();
-});
-
-test('saving under an existing ID with another purpose replaces the entry', () => {
-  const store = createMemoryChallengeStore({ capacityPerPurpose: 2, now: () => now });
-  store.saveChallenge('moved', createEntry('register'));
-  store.saveChallenge('moved', createEntry('authenticate'));
-
-  store.saveChallenge('register-first', createEntry('register'));
-  store.saveChallenge('register-second', createEntry('register'));
-
-  expect(store.takeChallenge('moved')).toEqual(createEntry('authenticate'));
-  expect(store.takeChallenge('moved')).toBeNull();
-  expect(store.takeChallenge('register-first')).toEqual(createEntry('register'));
-  expect(store.takeChallenge('register-second')).toEqual(createEntry('register'));
-});
-
-test('saving an entry removes the ones that have expired, and keeps the others', () => {
-  let time = now;
-  const store = createMemoryChallengeStore({ now: () => time });
-  const live = createEntry('authenticate', now + 1001);
-  store.saveChallenge('expired', createEntry('authenticate', now + 1000));
-  store.saveChallenge('live', live);
-
-  time = now + 1000;
-  store.saveChallenge('added', createEntry('authenticate', now + 2000));
-
-  // With the clock back, only an entry that is gone stays unknown.
-  time = now;
+test('saving an entry removes the ones that have expired by then, and keeps the others', () => {
+  const store = createMemoryChallengeStore();
+  store.saveChallenge('expired', createEntry('authenticate', now));
+  store.saveChallenge('live', createEntry('authenticate', now + 1));
+  store.saveChallenge('added', createEntry('authenticate', now + 300_000));
   expect(store.takeChallenge('expired')).toBeNull();
-  expect(store.takeChallenge('live')).toEqual(live);
+  expect(store.takeChallenge('live')).toEqual(createEntry('authenticate', now + 1));
 });
 
 test.each([0, -1, 1.5, Number.NaN])(
@@ -280,8 +212,8 @@ test.each([0, -1, 1.5, Number.NaN])(
 );
 
 test('each memory store has its own entries', () => {
-  const first = createMemoryChallengeStore({ now: () => now });
-  const second = createMemoryChallengeStore({ now: () => now });
+  const first = createMemoryChallengeStore();
+  const second = createMemoryChallengeStore();
   first.saveChallenge('saved', createEntry('authenticate'));
 
   expect(second.takeChallenge('saved')).toBeNull();

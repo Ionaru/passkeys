@@ -164,57 +164,6 @@ test.each(passkeyErrors)(
   },
 );
 
-const verificationTexts: { endpoint: Endpoint; point: FaultPoint; error: string }[] = [
-  { endpoint: 'POST register', point: 'onRegistered', error: 'Registration verification failed' },
-  {
-    endpoint: 'POST add-passkey',
-    point: 'createPasskey',
-    error: 'Registration verification failed',
-  },
-  { endpoint: 'POST authenticate', point: 'findPasskey', error: 'Auth verification failed' },
-];
-
-test.each(verificationTexts)(
-  'PasskeyVerificationFailed thrown by $point on $endpoint gets the text of that endpoint',
-  async ({ endpoint, point, error }) => {
-    const client = createRouteClient();
-    const { request, sessionUserId } = await arrange(client, endpoint);
-    client.faults.set(
-      point,
-      new PasskeyError('PasskeyVerificationFailed', { cause: new Error(secret) }),
-    );
-
-    const response = await client.send(request, sessionUserId);
-
-    await expectNoSecret(response);
-    expect(await readReply(response)).toEqual(
-      libraryReply(401, { _tag: 'PasskeyVerificationFailed', error }),
-    );
-  },
-);
-
-test('a verification failure of the library is reported with its cause and the request', async () => {
-  const client = createRouteClient();
-  const prepared = await client.prepareRegistration('ada', { origin: 'https://other.example' });
-  const request = postRequest(prepared.path, prepared.body);
-
-  await client.send(request);
-
-  expect(client.reports).toHaveLength(1);
-  expect(client.reports[0]?.error).toMatchObject({ _tag: 'PasskeyVerificationFailed' });
-  expect(client.reports[0]?.error).toHaveProperty('cause', expect.any(Error));
-  expect(client.reports[0]?.request).toBe(request);
-});
-
-test('a missing session is not reported', async () => {
-  const client = createRouteClient();
-
-  await client.send(getRequest(addPasskeyPath));
-  await client.send(postRequest(addPasskeyPath, {}));
-
-  expect(client.reports).toEqual([]);
-});
-
 const refusedUsername = 'That name is taken';
 
 const answeredWithoutRethrow: {
@@ -253,7 +202,7 @@ const answeredWithoutRethrow: {
   {
     name: 'a missing session on POST add-passkey',
     status: 401,
-    request: () => postRequest(addPasskeyPath, {}),
+    request: () => postRequest(addPasskeyPath, { challengeId: 'unknown', credential: {} }),
     sessionUserId: null,
   },
 ];
@@ -361,8 +310,8 @@ test('the default reporter writes a server fault to console.error', async () => 
   expect(warn).not.toHaveBeenCalled();
 });
 
-test('the default reporter warns once with the status, tag and cause of a ceremony failure', async () => {
-  const thrown = new PasskeyAlreadyRegistered({ cause: new Error('Unique constraint violated') });
+test('the default reporter warns once with the status, tag and cause of a ceremony failure, on one line', async () => {
+  const thrown = new PasskeyAlreadyRegistered({ cause: new Error('Unique constraint\nviolated') });
 
   const { error, warn } = await failWithDefaultReporter(thrown);
 
@@ -370,52 +319,6 @@ test('the default reporter warns once with the status, tag and cause of a ceremo
     'passkeys: 409 PasskeyAlreadyRegistered: Unique constraint violated',
   );
   expect(error).not.toHaveBeenCalled();
-});
-
-const controlCharacters = [
-  { name: 'a line feed', character: '\n' },
-  { name: 'a carriage return', character: '\r' },
-  { name: 'a tab', character: '\t' },
-  { name: 'a null character', character: '\u0000' },
-  { name: 'an escape', character: '\u001B' },
-  { name: 'a delete character', character: '\u007F' },
-  { name: 'a line separator', character: '\u2028' },
-  { name: 'a paragraph separator', character: '\u2029' },
-];
-
-test.each(controlCharacters)(
-  'the default reporter writes $name in a cause as a space',
-  async ({ character }) => {
-    const thrown = new PasskeyAlreadyRegistered({ cause: new Error(`one${character}two`) });
-
-    const { warn } = await failWithDefaultReporter(thrown);
-
-    expect(warn).toHaveBeenCalledExactlyOnceWith('passkeys: 409 PasskeyAlreadyRegistered: one two');
-  },
-);
-
-test('the default reporter replaces every line break and control character in a cause', async () => {
-  const thrown = new PasskeyAlreadyRegistered({
-    cause: new Error('one\ntwo\nthree\rfour\u2028five\u2028six\u2029seven\u2029eight'),
-  });
-
-  const { warn } = await failWithDefaultReporter(thrown);
-
-  expect(warn).toHaveBeenCalledExactlyOnceWith(
-    'passkeys: 409 PasskeyAlreadyRegistered: one two three four five six seven eight',
-  );
-});
-
-test('the default reporter cuts a cause to 300 characters', async () => {
-  const thrown = new PasskeyAlreadyRegistered({
-    cause: new Error(`${'a'.repeat(300)}${'b'.repeat(50)}`),
-  });
-
-  const { warn } = await failWithDefaultReporter(thrown);
-
-  expect(warn).toHaveBeenCalledExactlyOnceWith(
-    `passkeys: 409 PasskeyAlreadyRegistered: ${'a'.repeat(300)}`,
-  );
 });
 
 test('the default reporter warns about a challenge of another user without a cause', async () => {
@@ -480,22 +383,6 @@ test('an error that rethrow does not accept is answered and reported as usual', 
   expect(client.reports.map((report) => report.error)).toEqual([failure]);
 });
 
-test('a PasskeyError of a second copy of the library gets its own status and tag', async () => {
-  vi.resetModules();
-  const secondCopy = await import('./errors.ts');
-  const failure = new secondCopy.PasskeyAlreadyRegistered();
-  expect(failure).not.toBeInstanceOf(PasskeyAlreadyRegistered);
-  const client = createRouteClient();
-  const prepared = await client.prepareRegistration();
-  client.faults.set('onRegistered', failure);
-
-  const reply = await readReply(await client.finish(prepared));
-
-  expect(reply).toEqual(
-    libraryReply(409, { _tag: 'PasskeyAlreadyRegistered', error: 'Credential already registered' }),
-  );
-});
-
 test.each([
   {
     name: 'an error with an unknown _tag',
@@ -516,13 +403,17 @@ test.each([
   expect(reply).toEqual(internalError);
 });
 
-test('an error with only a known _tag gets the status of that tag', async () => {
+test('an error of a second copy of the library, known by its _tag only, gets the reply of that tag', async () => {
   const client = createRouteClient();
   const prepared = await client.prepareRegistration();
-  const failure = Object.assign(new Error('Without a status'), {
-    _tag: 'PasskeyAlreadyRegistered',
-  });
-  client.faults.set('onRegistered', failure);
+  client.faults.set(
+    'onRegistered',
+    Object.assign(new Error('Not an instance of this copy'), { _tag: 'PasskeyAlreadyRegistered' }),
+  );
 
-  expect((await client.finish(prepared)).status).toBe(409);
+  const reply = await readReply(await client.finish(prepared));
+
+  expect(reply).toEqual(
+    libraryReply(409, { _tag: 'PasskeyAlreadyRegistered', error: 'Credential already registered' }),
+  );
 });

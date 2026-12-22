@@ -10,14 +10,6 @@ test('resolvePaths uses /api/auth and the default endpoint names without configu
   });
 });
 
-test('resolvePaths prefixes every endpoint with a custom base path', () => {
-  expect(resolvePaths({ basePath: '/auth' })).toEqual({
-    register: '/auth/register',
-    addPasskey: '/auth/add-passkey',
-    authenticate: '/auth/authenticate',
-  });
-});
-
 test('resolvePaths puts the endpoints at the root for an empty base path', () => {
   expect(resolvePaths({ basePath: '' })).toEqual({
     register: '/register',
@@ -26,7 +18,7 @@ test('resolvePaths puts the endpoints at the root for an empty base path', () =>
   });
 });
 
-test('resolvePaths changes only the overridden endpoint', () => {
+test('resolvePaths prefixes every endpoint with a custom base path and changes only the overridden one', () => {
   expect(resolvePaths({ basePath: '/auth', paths: { register: '/sign-up' } })).toEqual({
     register: '/auth/sign-up',
     addPasskey: '/auth/add-passkey',
@@ -60,10 +52,6 @@ test.each([
   {
     name: 'a path that is another host',
     config: { basePath: '', paths: { addPasskey: '//example.org' } },
-  },
-  {
-    name: 'a register path that is another host',
-    config: { basePath: '', paths: { register: '//example.org' } },
   },
   {
     name: 'a path that becomes another host without its tab',

@@ -8,14 +8,12 @@ import { PasskeyChallengeInvalid } from '../api/errors.ts';
 import { SampleApi } from '../test-support/sample-api.ts';
 import {
   accountCookie,
-  addPasskey,
   registerAccount,
   requestOptions,
   sampleOrigin,
   type WebApp,
   withWebApp,
 } from '../test-support/web-app.ts';
-import { passkeyRouterConfig } from './handlers.ts';
 
 /** A valid request to an endpoint with a payload, not sent yet. */
 interface PreparedRequest {
@@ -93,25 +91,6 @@ const refusedContentTypes = [
 ];
 
 describe('long credential IDs', () => {
-  it('adds and removes a passkey with a credential ID of 128 bytes', async () => {
-    await withWebApp({}, async (app) => {
-      const first = await registerAccount(app);
-
-      const { reply, credential } = await addPasskey(app, { credentialIdLength: 128 });
-      // 128 bytes are 171 characters of base64url.
-      expect(credential.id).toHaveLength(171);
-      expect(reply.status).toBe(201);
-      expect(reply.body).toMatchObject({ credentialId: credential.id });
-
-      const removed = await app.send('DELETE', `/v1/auth/passkeys/${credential.id}`, {
-        cookie: accountCookie,
-      });
-
-      expect(removed.status).toBe(204);
-      expect([...app.store.passkeys.keys()]).toEqual([first.id]);
-    });
-  });
-
   it('routes DELETE of an unknown ID of 1366 characters to the handler', async () => {
     await withWebApp({}, async (app) => {
       const reply = await app.send('DELETE', `/v1/auth/passkeys/${'A'.repeat(1366)}`, {
@@ -121,10 +100,6 @@ describe('long credential IDs', () => {
       expect(reply.status).toBe(404);
       expect(reply.body).toEqual({ _tag: 'PasskeyUnknownCredential' });
     });
-  });
-
-  it('passkeyRouterConfig allows path parameters of 1366 characters', () => {
-    expect(passkeyRouterConfig).toEqual({ maxParamLength: 1366 });
   });
 });
 

@@ -1,5 +1,6 @@
 import { PasskeyError } from './errors.ts';
 import type { MaybePromise } from './store.ts';
+import { challengeTimeToLiveMilliseconds } from './verification.ts';
 
 /** What a challenge was issued for. A challenge is only accepted by the ceremony it was issued for. */
 // oxlint-disable-next-line eslint/no-redeclare -- a const object and the union of its values
@@ -90,21 +91,16 @@ export interface ChallengeExpectations {
   readonly authenticate: { readonly now: number };
 }
 
-function isNonEmptyString(value: unknown): boolean {
-  return typeof value === 'string' && value !== '';
-}
-
 /**
- * Accepts a challenge that was just taken from the store, or throws `PasskeyChallengeInvalid` or
- * `PasskeyChallengeNotOwned`. `now` is in epoch milliseconds. An entry that misses a field counts as invalid, whatever
- * the host's store made of it.
+ * Accepts a challenge that was just taken from the store, or throws a `PasskeyError` with the tag
+ * `PasskeyChallengeInvalid` or `PasskeyChallengeNotOwned`. `now` is in epoch milliseconds.
  */
 export function checkChallenge<Purpose extends ChallengePurpose>(
   entry: ChallengeEntry | null | undefined,
   purpose: Purpose,
   expectation: ChallengeExpectations[Purpose],
 ): Extract<ChallengeEntry, { readonly purpose: Purpose }> {
-  if (!entry || entry.purpose !== purpose || !isNonEmptyString(entry.challenge)) {
+  if (!entry?.challenge || entry.purpose !== purpose) {
     throw new PasskeyError('PasskeyChallengeInvalid');
   }
   if (typeof entry.expiresAt !== 'number') {
@@ -115,18 +111,11 @@ export function checkChallenge<Purpose extends ChallengePurpose>(
   if (!(expectation.now < entry.expiresAt)) {
     throw new PasskeyError('PasskeyChallengeInvalid');
   }
-  if (entry.purpose === ChallengePurpose.Register) {
-    if (!isNonEmptyString(entry.userId) || !isNonEmptyString(entry.username)) {
-      throw new PasskeyError('PasskeyChallengeInvalid');
-    }
-  }
-  if (entry.purpose === ChallengePurpose.Add) {
-    if (!isNonEmptyString(entry.userId)) {
-      throw new PasskeyError('PasskeyChallengeInvalid');
-    }
-    if (entry.userId !== (expectation as ChallengeExpectations['add']).userId) {
-      throw new PasskeyError('PasskeyChallengeNotOwned');
-    }
+  if (
+    entry.purpose === ChallengePurpose.Add &&
+    entry.userId !== (expectation as ChallengeExpectations['add']).userId
+  ) {
+    throw new PasskeyError('PasskeyChallengeNotOwned');
   }
   return entry as Extract<ChallengeEntry, { readonly purpose: Purpose }>;
 }
@@ -138,8 +127,6 @@ export interface MemoryChallengeStoreOptions {
    * usernames and 80 MB with the longest ones.
    */
   readonly capacityPerPurpose?: number;
-  /** The current time in epoch milliseconds. Defaults to `Date.now`. */
-  readonly now?: () => number;
 }
 
 /** A `ChallengeStore` whose methods are synchronous. */
@@ -158,7 +145,7 @@ export interface MemoryChallengeStore extends ChallengeStore {
 export function createMemoryChallengeStore(
   options: MemoryChallengeStoreOptions = {},
 ): MemoryChallengeStore {
-  const { capacityPerPurpose = 100_000, now = Date.now } = options;
+  const { capacityPerPurpose = 100_000 } = options;
   if (!Number.isSafeInteger(capacityPerPurpose) || capacityPerPurpose < 1) {
     throw new TypeError('passkeys: capacityPerPurpose must be a positive whole number');
   }
@@ -169,22 +156,11 @@ export function createMemoryChallengeStore(
     authenticate: new Map(),
   };
 
-  const take = (challengeId: string): ChallengeEntry | null => {
-    for (const entries of Object.values(entriesByPurpose)) {
-      const entry = entries.get(challengeId);
-      if (entry !== undefined) {
-        entries.delete(challengeId);
-        return entry;
-      }
-    }
-    return null;
-  };
-
   return {
     saveChallenge: (challengeId, entry) => {
-      take(challengeId);
       const entries = entriesByPurpose[entry.purpose];
-      const currentTime = now();
+      // Taken from the entry, so that this follows the clock of whoever issued it.
+      const currentTime = entry.expiresAt - challengeTimeToLiveMilliseconds;
       for (const [oldestId, { expiresAt }] of entries) {
         if (entries.size < capacityPerPurpose && currentTime < expiresAt) {
           break;
@@ -195,8 +171,14 @@ export function createMemoryChallengeStore(
       entries.set(challengeId, JSON.parse(JSON.stringify(entry)) as ChallengeEntry);
     },
     takeChallenge: (challengeId) => {
-      const entry = take(challengeId);
-      return entry !== null && now() < entry.expiresAt ? entry : null;
+      for (const entries of Object.values(entriesByPurpose)) {
+        const entry = entries.get(challengeId);
+        if (entry !== undefined) {
+          entries.delete(challengeId);
+          return entry;
+        }
+      }
+      return null;
     },
   };
 }

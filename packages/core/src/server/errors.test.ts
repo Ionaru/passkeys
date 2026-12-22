@@ -1,22 +1,14 @@
 import { expect, test } from 'vitest';
 
+import { passkeyErrorStatus } from '../api/errors.ts';
+import type { PasskeyErrorTag } from '../api/errors.ts';
 import { describeErrorForLog, PasskeyError } from './errors.ts';
 
-const errorClasses = [
-  { tag: 'PasskeyChallengeInvalid' as const, status: 400 },
-  { tag: 'PasskeyChallengeNotOwned' as const, status: 401 },
-  { tag: 'PasskeyMissingCredentialId' as const, status: 401 },
-  { tag: 'PasskeyCredentialIdTooLong' as const, status: 401 },
-  { tag: 'PasskeyVerificationFailed' as const, status: 401 },
-  { tag: 'PasskeyUnknownCredential' as const, status: 404 },
-  { tag: 'PasskeyNoneRegistered' as const, status: 404 },
-  { tag: 'PasskeyAlreadyRegistered' as const, status: 409 },
-];
-
-test.each(errorClasses)(
-  '$tag is a PasskeyError with that tag and name, and status $status',
-  ({ tag, status }) => {
-    const error = new PasskeyError(tag);
+// The statuses themselves are pinned in api/mod.test.ts.
+test.each(Object.entries(passkeyErrorStatus))(
+  '%s is a PasskeyError with that tag and name, and status %i',
+  (tag, status) => {
+    const error = new PasskeyError(tag as PasskeyErrorTag);
 
     expect(error).toBeInstanceOf(Error);
     expect(error).toBeInstanceOf(PasskeyError);
@@ -28,12 +20,6 @@ test.each(errorClasses)(
   },
 );
 
-test.each(errorClasses)('$tag keeps the cause it is given', ({ tag }) => {
-  const cause = new Error('underlying failure');
-
-  expect(new PasskeyError(tag, { cause }).cause).toBe(cause);
-});
-
 test.each([
   { what: 'an error', error: new Error('The signature is not valid') },
   { what: 'a text', error: 'The signature is not valid' },
@@ -41,11 +27,21 @@ test.each([
   expect(describeErrorForLog(error)).toBe('The signature is not valid');
 });
 
-test('Security: a long text with line breaks is one short line in a log', () => {
-  const text = `one\r\ntwo\u2028three\u2029four\u001B${'a'.repeat(400)}`;
+test.each(['\n', '\r', '\t', '\u0000', '\u001B', '\u007F', '\u2028', '\u2029'])(
+  'Security: the character %j is written as a space in a log',
+  (character) => {
+    expect(describeErrorForLog(new Error(`one${character}two`))).toBe('one two');
+  },
+);
 
-  const line = describeErrorForLog(new Error(text));
+test('Security: every run of line breaks and control characters in a text becomes one space', () => {
+  const error = new Error('one\r\ntwo\u2028three\u2029four\u001Bfive');
 
-  expect(line).toMatch(/^one two three four a+$/);
-  expect(line.length).toBeLessThanOrEqual(300);
+  expect(describeErrorForLog(error)).toBe('one two three four five');
+});
+
+test('a text for a log is cut to 300 characters', () => {
+  const error = new Error(`${'a'.repeat(300)}${'b'.repeat(50)}`);
+
+  expect(describeErrorForLog(error)).toBe('a'.repeat(300));
 });

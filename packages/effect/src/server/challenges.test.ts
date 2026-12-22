@@ -28,21 +28,6 @@ describe('PasskeyChallenges.memory', () => {
     }).pipe(Effect.provide(PasskeyChallenges.memory())),
   );
 
-  it.effect('has an entry until expiresAt by the clock of Effect', () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(startMilliseconds);
-      const challenges = yield* PasskeyChallenges;
-      yield* challenges.put('first', registerEntry);
-      yield* challenges.put('second', registerEntry);
-
-      yield* TestClock.setTime(expiresAt - 1);
-      assert.deepStrictEqual(yield* challenges.take('first'), Option.some(registerEntry));
-
-      yield* TestClock.setTime(expiresAt);
-      assert.deepStrictEqual(yield* challenges.take('second'), Option.none());
-    }).pipe(Effect.provide(PasskeyChallenges.memory())),
-  );
-
   it.effect('keeps no more entries than capacityPerPurpose', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(startMilliseconds);

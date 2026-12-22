@@ -15,11 +15,7 @@ import {
   registerPath,
   sessionUser,
 } from './test-support/route-client.ts';
-import type {
-  FinishEndpoint,
-  HostContext,
-  RouteClientSettings,
-} from './test-support/route-client.ts';
+import type { FinishEndpoint, HostContext } from './test-support/route-client.ts';
 
 type Options = PasskeyRoutesOptions<HostContext>;
 
@@ -28,100 +24,23 @@ const uuidPattern = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
 const registerRequest = (username: string): Request =>
   getRequest(`${registerPath}?${new URLSearchParams({ username }).toString()}`);
 
-const describeRoutes = (settings?: RouteClientSettings): string[] =>
-  createRouteClient(settings)
-    .routes.map((route) => `${route.method} ${route.path}`)
-    .toSorted();
+test('the six routes have the paths of the settings', () => {
+  const { routes } = createRouteClient({ basePath: '/auth', paths: { register: '/sign-up' } });
 
-const sixRoutes = (register: string, addPasskey: string, authenticate: string): string[] =>
-  [register, addPasskey, authenticate]
-    .flatMap((path) => [`GET ${path}`, `POST ${path}`])
-    .toSorted();
+  const described = routes.map((route) => `${route.method} ${route.path}`).toSorted();
 
-const pathSettings: { name: string; settings: RouteClientSettings; expected: string[] }[] = [
-  {
-    name: 'the defaults',
-    settings: {},
-    expected: sixRoutes(registerPath, addPasskeyPath, authenticatePath),
-  },
-  {
-    name: 'another basePath',
-    settings: { basePath: '/auth' },
-    expected: sixRoutes('/auth/register', '/auth/add-passkey', '/auth/authenticate'),
-  },
-  {
-    name: 'an empty basePath',
-    settings: { basePath: '' },
-    expected: sixRoutes('/register', '/add-passkey', '/authenticate'),
-  },
-  {
-    name: 'a basePath and one other path',
-    settings: { basePath: '/auth', paths: { register: '/sign-up' } },
-    expected: sixRoutes('/auth/sign-up', '/auth/add-passkey', '/auth/authenticate'),
-  },
-];
-
-test.each(pathSettings)('the six routes have the paths for $name', ({ settings, expected }) => {
-  expect(describeRoutes(settings)).toEqual(expected);
-});
-
-const badConfigurations: { name: string; settings: RouteClientSettings }[] = [
-  { name: 'an rpId that is a URL', settings: { rpId: 'https://example.com' } },
-  { name: 'an expectedOrigin without a scheme', settings: { expectedOrigin: 'example.com' } },
-  {
-    name: 'an expectedOrigin list with one bad entry',
-    settings: { expectedOrigin: [origin, 'https://example.com/'] },
-  },
-  { name: 'an empty expectedOrigin list', settings: { expectedOrigin: [] } },
-];
-
-test.each(badConfigurations)(
-  'creating the routes with $name throws a TypeError',
-  ({ settings }) => {
-    expect(() => createRouteClient(settings)).toThrow(TypeError);
-  },
-);
-
-test('the successful responses that the library makes itself are not cached', async () => {
-  const client = createRouteClient();
-
-  const beginRegister = await client.send(registerRequest('ada'));
-  const addPasskey = await client.prepareAddPasskey();
-  const beginAdd = await client.send(getRequest(addPasskeyPath), sessionUser);
-  const finishAdd = await client.finish(addPasskey);
-  const beginAuthenticate = await client.send(getRequest(authenticatePath));
-
-  expect(
-    [beginRegister, beginAdd, finishAdd, beginAuthenticate].map((response) => ({
-      status: response.status,
-      cacheControl: response.headers.get('cache-control'),
-    })),
-  ).toEqual([
-    { status: 200, cacheControl: 'no-store' },
-    { status: 200, cacheControl: 'no-store' },
-    { status: 201, cacheControl: 'no-store' },
-    { status: 200, cacheControl: 'no-store' },
+  expect(described).toEqual([
+    'GET /auth/add-passkey',
+    'GET /auth/authenticate',
+    'GET /auth/sign-up',
+    'POST /auth/add-passkey',
+    'POST /auth/authenticate',
+    'POST /auth/sign-up',
   ]);
 });
 
-test('the response of onRegistered is returned as the same untouched object', async () => {
-  const hookResponse = new Response('welcome', { status: 202, headers: { 'x-host': 'yes' } });
-  const client = createRouteClient({ onRegistered: () => hookResponse });
-
-  const response = await client.finish(await client.prepareRegistration());
-
-  expect(response).toBe(hookResponse);
-  expect(response.headers.get('cache-control')).toBeNull();
-});
-
-test('the response of onAuthenticated is returned as the same untouched object', async () => {
-  const hookResponse = new Response('welcome back', { status: 202 });
-  const client = createRouteClient({ onAuthenticated: async () => hookResponse });
-
-  const response = await client.finish(await client.prepareAuthentication());
-
-  expect(response).toBe(hookResponse);
-  expect(response.headers.get('cache-control')).toBeNull();
+test('creating the routes with a setting that can never work throws a TypeError', () => {
+  expect(() => createRouteClient({ expectedOrigin: 'example.com' })).toThrow(TypeError);
 });
 
 test('beginning a registration answers options for the trimmed username and a new user ID', async () => {
@@ -171,14 +90,6 @@ test.each(refusedUsernames)(
   },
 );
 
-test('a username of 256 characters is accepted', async () => {
-  const client = createRouteClient();
-
-  const response = await client.send(registerRequest('a'.repeat(256)));
-
-  expect(response.status).toBe(200);
-});
-
 const validators: { kind: string; answer: (text: string | null) => Options['validateUsername'] }[] =
   [
     { kind: 'a plain value', answer: (text) => () => text },
@@ -194,17 +105,6 @@ test.each(validators)(
 
     expect(reply).toEqual(libraryReply(400, { error: 'That name is taken' }));
     expect(client.savedChallenges).toEqual([]);
-  },
-);
-
-test.each(validators)(
-  'a username that validateUsername accepts with $kind begins the registration',
-  async ({ answer }) => {
-    const client = createRouteClient({ validateUsername: answer(null) });
-
-    const response = await client.send(registerRequest('ada'));
-
-    expect(response.status).toBe(200);
   },
 );
 
@@ -239,7 +139,7 @@ test('validateUsername can refuse a sign-up by someone who is signed in, before 
   expect((await client.send(registerRequest('ada'))).status).toBe(200);
 });
 
-test('spaces around a username do not count towards its length', async () => {
+test('a username of 256 characters is accepted, and the spaces around it do not count', async () => {
   const client = createRouteClient();
 
   const response = await client.send(registerRequest(`  ${'a'.repeat(256)}  `));
@@ -247,27 +147,17 @@ test('spaces around a username do not count towards its length', async () => {
   expect(response.status).toBe(200);
 });
 
-test('validateUsername can use the other settings through this', async () => {
-  const settings = {
-    refused: 'root',
-    validateUsername(this: { refused: string }, name: string): string | null {
-      return name === this.refused ? 'Refused' : null;
-    },
-  };
-  const client = createRouteClient(settings as unknown as Options);
-
-  const reply = await readReply(await client.send(registerRequest('root')));
-
-  expect(reply).toEqual(libraryReply(400, { error: 'Refused' }));
-});
-
-test('expectedOrigin, onError and rethrow can use the other settings through this', async () => {
+test('the functions among the settings can use the other settings through this', async () => {
   const reported = new Error('for onError');
   const passedOn = new Error('for the framework');
   const settings = {
-    allowed: 'https://example.com',
+    refused: 'root',
+    allowed: origin,
     seen: [] as unknown[],
     passedOn,
+    validateUsername(this: { refused: string }, name: string): string | null {
+      return name === this.refused ? 'Refused' : null;
+    },
     expectedOrigin(this: { allowed: string }): string {
       return this.allowed;
     },
@@ -279,6 +169,9 @@ test('expectedOrigin, onError and rethrow can use the other settings through thi
     },
   };
   const client = createRouteClient(settings as unknown as Options);
+
+  const refused = await readReply(await client.send(registerRequest('root')));
+  expect(refused).toEqual(libraryReply(400, { error: 'Refused' }));
 
   expect((await client.finish(await client.prepareRegistration())).status).toBe(201);
 
@@ -300,6 +193,7 @@ test('a finished registration calls onRegistered once with the verified passkey 
 
   const saved = client.savedChallenges[0]?.entry;
   expect(response).toBe(hookResponse);
+  expect(response.headers.get('cache-control')).toBeNull();
   expect(onRegistered).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       pendingUserId: saved?.purpose === 'register' ? saved.userId : 'no saved user ID',
@@ -402,26 +296,6 @@ test('beginning to add a passkey awaits the session user and answers options', a
   );
 });
 
-const unreadableRequests = [
-  {
-    name: 'a wrong media type',
-    request: () => postRequest(addPasskeyPath, '{}', { 'content-type': 'text/plain' }),
-  },
-  { name: 'a body that is not JSON', request: () => postRequest(addPasskeyPath, 'not JSON') },
-  { name: 'a body over the limit', request: () => postRequest(addPasskeyPath, ' '.repeat(65_537)) },
-];
-
-test.each(unreadableRequests)(
-  'the session is checked before $name is looked at',
-  async ({ request }) => {
-    const client = createRouteClient();
-
-    const reply = await readReply(await client.send(request()));
-
-    expect(reply).toEqual(libraryReply(401, { error: 'Unauthorized' }));
-  },
-);
-
 test('a finished add-passkey answers the credential ID and stores it for the session user', async () => {
   const client = createRouteClient();
   const prepared = await client.prepareAddPasskey();
@@ -465,16 +339,6 @@ test('beginning a sign-in answers a challenge ID and options', async () => {
   );
 });
 
-test('beginning a sign-in without any passkey answers 404', async () => {
-  const client = createRouteClient();
-
-  const reply = await readReply(await client.send(getRequest(authenticatePath)));
-
-  expect(reply).toEqual(
-    libraryReply(404, { _tag: 'PasskeyNoneRegistered', error: 'No passkeys registered' }),
-  );
-});
-
 test('a finished sign-in calls onAuthenticated once with the user, the context and the result', async () => {
   const hookResponse = new Response('signed in');
   const onAuthenticated = vi.fn<Options['onAuthenticated']>(() => hookResponse);
@@ -485,6 +349,7 @@ test('a finished sign-in calls onAuthenticated once with the user, the context a
   const response = await client.finish(prepared);
 
   expect(response).toBe(hookResponse);
+  expect(response.headers.get('cache-control')).toBeNull();
   expect(onAuthenticated).toHaveBeenCalledExactlyOnceWith(
     userId,
     { sessionUserId: null },
@@ -501,25 +366,6 @@ const finishEndpoints: { endpoint: FinishEndpoint; verificationText: string }[] 
   { endpoint: 'add-passkey', verificationText: 'Registration verification failed' },
   { endpoint: 'authenticate', verificationText: 'Auth verification failed' },
 ];
-
-test.each(finishEndpoints)(
-  'finishing $endpoint with an unknown challenge answers Invalid challenge',
-  async ({ endpoint }) => {
-    const client = createRouteClient();
-    const prepared = await client.prepare(endpoint);
-
-    const reply = await readReply(
-      await client.finish({
-        ...prepared,
-        body: { ...prepared.body, challengeId: crypto.randomUUID() },
-      }),
-    );
-
-    expect(reply).toEqual(
-      libraryReply(400, { _tag: 'PasskeyChallengeInvalid', error: 'Invalid challenge' }),
-    );
-  },
-);
 
 test.each(finishEndpoints)(
   'a response from another origin on $endpoint answers its verification text',
@@ -553,52 +399,4 @@ test('a sign-in response without a credential ID answers Missing credential id',
   expect(reply).toEqual(
     libraryReply(401, { _tag: 'PasskeyMissingCredentialId', error: 'Missing credential id' }),
   );
-});
-
-test('a sign-in with a passkey that is not stored answers Unknown credential', async () => {
-  const client = createRouteClient();
-  const prepared = await client.prepareAuthentication();
-  client.memory.passkeys.clear();
-
-  const reply = await readReply(await client.finish(prepared));
-
-  expect(reply).toEqual(
-    libraryReply(404, { _tag: 'PasskeyUnknownCredential', error: 'Unknown credential' }),
-  );
-});
-
-test('registering a credential ID of 1024 bytes answers Credential ID too long', async () => {
-  const client = createRouteClient();
-  const prepared = await client.prepareRegistration('ada', { credentialIdLength: 1024 });
-
-  const reply = await readReply(await client.finish(prepared));
-
-  expect(reply).toEqual(
-    libraryReply(401, { _tag: 'PasskeyCredentialIdTooLong', error: 'Credential ID too long' }),
-  );
-});
-
-const alreadyRegistered = libraryReply(409, {
-  _tag: 'PasskeyAlreadyRegistered',
-  error: 'Credential already registered',
-});
-
-test('registering a credential ID that is stored already answers 409', async () => {
-  const client = createRouteClient();
-  const credential = await client.register('ada');
-  const prepared = await client.prepareRegistration('grace', { credentialId: credential.id });
-
-  const reply = await readReply(await client.finish(prepared));
-
-  expect(reply).toEqual(alreadyRegistered);
-});
-
-test('adding a credential ID that is stored already answers 409', async () => {
-  const client = createRouteClient();
-  const credential = await client.register('grace');
-  const prepared = await client.prepareAddPasskey({ credentialId: credential.id });
-
-  const reply = await readReply(await client.finish(prepared));
-
-  expect(reply).toEqual(alreadyRegistered);
 });

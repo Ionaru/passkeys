@@ -89,10 +89,9 @@ import { createMemoryChallengeStore } from '@ionaru/fresh-passkeys/server';
 const challenges = createMemoryChallengeStore({ capacityPerPurpose: 10_000 });
 ```
 
-| Option               | Default    | Meaning                                                                                                  |
-| -------------------- | ---------- | -------------------------------------------------------------------------------------------------------- |
-| `capacityPerPurpose` | `100_000`  | Pending challenges kept for each of sign-up, sign-in and add-passkey. A full one drops the oldest entry. |
-| `now`                | `Date.now` | The current time in epoch milliseconds, for tests.                                                       |
+| Option               | Default   | Meaning                                                                                                  |
+| -------------------- | --------- | -------------------------------------------------------------------------------------------------------- |
+| `capacityPerPurpose` | `100_000` | Pending challenges kept for each of sign-up, sign-in and add-passkey. A full one drops the oldest entry. |
 
 With more than one process, or with Deno Deploy, the request that finishes a ceremony can reach another instance than the
 one that started it. Share the challenges then.
@@ -102,12 +101,18 @@ one that started it. Share the challenges then.
 The signed-in user, or `null`. **Only the two add-passkey requests call it.** Sign-up and sign-in do not, so it does not
 protect anything else in your app.
 
+Look the session up here instead of passing on what a middleware loaded: a client can send the request slowly, and the
+session can end meanwhile.
+
 It is also the place to ask for a recent sign-in, because a new passkey gives lasting access to the account:
 
 ```ts
-// `signedInAt` is a time that your session middleware puts in the state.
-getSessionUserId: (state) =>
-  Date.now() - state.signedInAt < recentSignInMilliseconds ? state.userId : null,
+getSessionUserId: async (state) => {
+  const session = await findSession(state.sessionId);
+  return session && Date.now() - session.signedInAt < recentSignInMilliseconds
+    ? session.userId
+    : null;
+},
 ```
 
 `null` gives a 401 `Unauthorized`.

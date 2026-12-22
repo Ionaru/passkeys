@@ -1,7 +1,7 @@
 import type { AuthenticationOptions, PasskeyChallenge, RegistrationOptions } from '../api/types.ts';
 import { ChallengePurpose, checkChallenge, isChallengeId } from './challenges.ts';
 import type { ChallengeEntry, ChallengeStore } from './challenges.ts';
-import { PasskeyAlreadyRegistered, PasskeyError } from './errors.ts';
+import { PasskeyAlreadyRegistered, PasskeyError, verificationFailed } from './errors.ts';
 import { assertOrigins, assertRelyingPartyConfig } from './relying-party.ts';
 import type { RelyingPartyConfig } from './relying-party.ts';
 import { readCredentialId } from './response.ts';
@@ -244,9 +244,7 @@ export function createPasskeyCeremonies(options: PasskeyCeremoniesOptions): Pass
         );
       }
       if (!updated) {
-        throw new PasskeyError('PasskeyVerificationFailed', {
-          cause: new Error('Another sign-in changed the counter, or the passkey was removed'),
-        });
+        throw verificationFailed('Another sign-in changed the counter, or the passkey was removed');
       }
       return { passkey: { ...stored, counter: newCounter }, userVerified, backedUp };
     },

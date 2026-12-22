@@ -37,10 +37,10 @@ class EffectFailure<Failure> {
 export class PasskeyUnitOfWork extends PasskeyUnitOfWorkBase {
   /**
    * Runs the effect as it is, without a transaction. When a hook fails, the counter or the removal that came before it
-   * stays.
+   * stays. A client that disconnects does not stop it halfway.
    */
   static readonly none: Layer.Layer<PasskeyUnitOfWork> = Layer.succeed(PasskeyUnitOfWork)({
-    run: (_userId, effect) => effect,
+    run: (_userId, effect) => Effect.uninterruptible(effect),
   });
 
   /**

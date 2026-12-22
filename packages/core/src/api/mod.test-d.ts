@@ -51,24 +51,3 @@ test('the tag of a PasskeyError is the literal union of the eight error tags', (
     | 'PasskeyAlreadyRegistered'
   >();
 });
-
-test('a switch on the tag of a PasskeyError can be exhaustive', () => {
-  const describeFailure = (error: PasskeyError): number => {
-    switch (error._tag) {
-      case 'PasskeyChallengeInvalid':
-      case 'PasskeyChallengeNotOwned':
-      case 'PasskeyMissingCredentialId':
-      case 'PasskeyCredentialIdTooLong':
-      case 'PasskeyVerificationFailed':
-      case 'PasskeyUnknownCredential':
-      case 'PasskeyNoneRegistered':
-      case 'PasskeyAlreadyRegistered':
-        return error.status;
-      default:
-        expectTypeOf(error._tag).toBeNever();
-        return error.status;
-    }
-  };
-
-  expectTypeOf(describeFailure).returns.toBeNumber();
-});

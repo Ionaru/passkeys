@@ -1,6 +1,7 @@
 // A host of the sample API behind `HttpRouter.toWebHandler`, with the ceremonies a browser would run against it.
 import {
   createSoftAuthenticator,
+  type SoftAuthenticateOverrides,
   type SoftAuthenticator,
   type SoftCredential,
   type SoftRegisterOverrides,
@@ -226,18 +227,39 @@ export async function requestOptions(
   return reply.body as IssuedOptions;
 }
 
-/** Creates the account `user-1` with its first passkey. */
-export async function registerAccount(
+/** Signs `user-1` up. The reply is that of `POST /register`. */
+export async function finishRegistration(
   app: WebApp,
   overrides: SoftRegisterOverrides = {},
-): Promise<SoftCredential> {
+): Promise<{ readonly reply: Reply; readonly credential: SoftCredential }> {
   const issued = await requestOptions(app, '/v1/auth/register/options');
   const { response, credential } = await app.authenticator.register(issued.options, overrides);
   const reply = await app.send('POST', '/v1/auth/register', {
     payload: { newsletter: true, challengeId: issued.challengeId, response },
   });
+  return { reply, credential };
+}
+
+/** Creates the account `user-1` with its first passkey. */
+export async function registerAccount(
+  app: WebApp,
+  overrides: SoftRegisterOverrides = {},
+): Promise<SoftCredential> {
+  const { reply, credential } = await finishRegistration(app, overrides);
   expect(reply.status).toBe(200);
   return credential;
+}
+
+/** Signs in. The reply is that of `POST /authenticate`, and `payload` is what was sent to it. */
+export async function signIn(
+  app: WebApp,
+  credential: SoftCredential,
+  overrides: SoftAuthenticateOverrides = {},
+): Promise<{ readonly reply: Reply; readonly payload: unknown }> {
+  const issued = await requestOptions(app, '/v1/auth/authenticate/options');
+  const response = await app.authenticator.authenticate(issued.options, credential, overrides);
+  const payload = { challengeId: issued.challengeId, response };
+  return { reply: await app.send('POST', '/v1/auth/authenticate', { payload }), payload };
 }
 
 /** Adds a passkey to the account of `registerAccount`. The reply is that of `POST /passkeys`. */

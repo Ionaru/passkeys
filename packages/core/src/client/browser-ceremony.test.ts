@@ -87,10 +87,6 @@ const codeFailures: readonly (readonly [WebAuthnErrorCode, string])[] = [
   ['ERROR_AUTHENTICATOR_GENERAL_ERROR', 'failed'],
 ];
 
-test.each(codeFailures)('the code %s on a plain object means %s', (code, failure) => {
-  expect(toPasskeyFailure({ code })).toBe(failure);
-});
-
 test.each(codeFailures)('a WebAuthnError with the code %s means %s', (code, failure) => {
   expect(toPasskeyFailure(createWebAuthnError(code, 'UnknownError'))).toBe(failure);
 });
@@ -110,10 +106,6 @@ test.each(
   expect(toPasskeyFailure(createWebAuthnError(code, 'SecurityError', name))).toBe('cancelled');
 });
 
-test('a passthrough error without a cause means failed', () => {
-  expect(toPasskeyFailure({ code: 'ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY' })).toBe('failed');
-});
-
 test.each<[string, unknown]>([
   ['null', null],
   ['undefined', undefined],
@@ -122,6 +114,7 @@ test.each<[string, unknown]>([
   ['a plain Error', new Error('broken')],
   ['a DOMException with a numeric code', new DOMException('refused', 'SecurityError')],
   ['an object with a numeric code', { code: 18 }],
+  ['a passthrough code without a cause', { code: 'ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY' }],
 ])('%s means failed', (_description, error) => {
   expect(toPasskeyFailure(error)).toBe('failed');
 });

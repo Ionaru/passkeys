@@ -27,20 +27,7 @@ describe('PasskeyConfig.layer', () => {
         defaultPasskeyName: 'a'.repeat(100),
       } as const;
 
-      const config = yield* readConfig(provided);
-
-      assert.deepStrictEqual(
-        {
-          rpId: config.rpId,
-          rpName: config.rpName,
-          expectedOrigin: config.expectedOrigin,
-          expectedTopOrigin: config.expectedTopOrigin,
-          userVerification: config.userVerification,
-          keepLastPasskey: config.keepLastPasskey,
-          defaultPasskeyName: config.defaultPasskeyName,
-        },
-        provided,
-      );
+      assert.deepStrictEqual(yield* readConfig(provided), provided);
     }),
   );
 

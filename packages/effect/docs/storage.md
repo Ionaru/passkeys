@@ -162,6 +162,10 @@ passkeys who removes both at the same moment has none left.
 `fromTransaction` turns a failure of the transaction itself, such as a lost connection, into a defect. The failures of the
 effect pass through, after they rolled the transaction back.
 
+To retry a transaction after a conflict, for example at the `SERIALIZABLE` level, turn the conflict back into a failure first,
+with `Effect.catchDefect` around `sql.withTransaction`. The methods of the store made it a defect, which `Effect.retry` does
+not retry.
+
 The first passkey is stored together with the account. This is the `Accounts` service that the README uses:
 
 ```ts

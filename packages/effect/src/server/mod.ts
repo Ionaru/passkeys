@@ -26,7 +26,7 @@ export type {
   VerifiedRegistration,
 } from './ceremonies.ts';
 export { PasskeyChallenges } from './challenges.ts';
-export type { MemoryChallengesOptions, PasskeyChallengesShape } from './challenges.ts';
+export type { PasskeyChallengesShape } from './challenges.ts';
 export { PasskeyConfig } from './config.ts';
 export type { PasskeyConfigShape } from './config.ts';
 export { makePasskeyHandlers, passkeyRouterConfig } from './handlers.ts';
@@ -41,6 +41,7 @@ export type {
   AuthenticateChallengeEntry,
   ChallengeEntry,
   IssuedChallenge,
+  MemoryChallengeStoreOptions,
   RegisterChallengeEntry,
   RelyingPartyConfig,
   UserVerification,
