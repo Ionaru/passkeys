@@ -238,7 +238,12 @@ export function createPasskeyCeremonies(options: PasskeyCeremoniesOptions): Pass
         expectedChallenge: entry.challenge,
         passkey: stored,
       });
-      const updated = await store.updateCounter(stored.credentialId, stored.counter, newCounter);
+      const updated = await store.updateCounter(
+        stored.userId,
+        stored.credentialId,
+        stored.counter,
+        newCounter,
+      );
       if (typeof updated !== 'boolean') {
         throw new Error(
           `PasskeyStore.updateCounter must answer true or false, got "${String(updated)}"`,

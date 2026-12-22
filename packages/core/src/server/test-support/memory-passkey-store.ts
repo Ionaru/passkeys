@@ -25,9 +25,9 @@ export function createMemoryPasskeyStore(): MemoryPasskeyStore {
       passkeys.set(passkey.credentialId, passkey);
       return 'created';
     },
-    updateCounter: (credentialId, expected, next) => {
+    updateCounter: (userId, credentialId, expected, next) => {
       const passkey = passkeys.get(credentialId);
-      if (passkey?.counter !== expected) {
+      if (passkey?.userId !== userId || passkey.counter !== expected) {
         return false;
       }
       passkeys.set(credentialId, { ...passkey, counter: next });

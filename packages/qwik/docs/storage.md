@@ -10,22 +10,23 @@ Every method may return a value or a promise. The [example](#example-drizzle-and
 
 ## `PasskeyStore`
 
-| Method                                        | Returns                      | What it must do                               |
-| --------------------------------------------- | ---------------------------- | --------------------------------------------- |
-| `findPasskey(credentialId)`                   | `StoredPasskey \| null`      | The passkey with this exact ID, of any user   |
-| `listPasskeys(userId)`                        | `readonly StoredPasskey[]`   | All passkeys of one user                      |
-| `createPasskey(passkey)`                      | `'created'` or `'duplicate'` | Insert, never overwrite                       |
-| `updateCounter(credentialId, expected, next)` | `boolean`                    | Set the counter only while it is `expected`   |
-| `findUsername(userId)`                        | `string \| null`             | The name to show when the user adds a passkey |
-| `hasAnyPasskeys()` (optional)                 | `boolean`                    | Whether any passkey exists                    |
+| Method                                                | Returns                      | What it must do                               |
+| ----------------------------------------------------- | ---------------------------- | --------------------------------------------- |
+| `findPasskey(credentialId)`                           | `StoredPasskey \| null`      | The passkey with this exact ID, of any user   |
+| `listPasskeys(userId)`                                | `readonly StoredPasskey[]`   | All passkeys of one user                      |
+| `createPasskey(passkey)`                              | `'created'` or `'duplicate'` | Insert, never overwrite                       |
+| `updateCounter(userId, credentialId, expected, next)` | `boolean`                    | Set the counter only while it is `expected`   |
+| `findUsername(userId)`                                | `string \| null`             | The name to show when the user adds a passkey |
+| `hasAnyPasskeys()` (optional)                         | `boolean`                    | Whether any passkey exists                    |
 
 - **`findPasskey`** compares the ID with its exact case. Some databases need a binary collation for that. It reads the latest
   data: a replica that lags can let a duplicate through or refuse a valid sign-in.
 - **`createPasskey`** is one atomic step, such as an insert on a unique column. It answers `'duplicate'`, and changes nothing,
   when **any** user has this credential ID. The browser chooses the ID, so an overwrite would give someone else's account
   away.
-- **`updateCounter`** compares and writes in one atomic step, or two sign-ins could both use one counter. It answers `true`
-  when a passkey matched, also when the counter stays the same: synced passkeys always report 0. Some databases count
+- **`updateCounter`** compares and writes in one atomic step, or two sign-ins could both use one counter. It also compares
+  the user ID: the passkey can have moved to another account since `findPasskey` returned it. It answers `true` when a
+  passkey matched, also when the counter stays the same: synced passkeys always report 0. Some databases count
   changed rows only and would answer `false` then, which refuses the sign-in.
 - **`hasAnyPasskeys`** makes a sign-in on an empty site answer 404 instead of showing a prompt that cannot work. It runs at
   the start of every sign-in.
@@ -185,12 +186,23 @@ class DrizzleStore implements PasskeyStore, ChallengeStore {
     return inserted.length === 1 ? 'created' : 'duplicate';
   }
 
-  async updateCounter(credentialId: string, expected: number, next: number): Promise<boolean> {
+  async updateCounter(
+    userId: string,
+    credentialId: string,
+    expected: number,
+    next: number,
+  ): Promise<boolean> {
     // Compare and write in one statement, so that two sign-ins cannot both use one counter.
     const updated = await database
       .update(passkeys)
       .set({ counter: next })
-      .where(and(eq(passkeys.credentialId, credentialId), eq(passkeys.counter, expected)))
+      .where(
+        and(
+          eq(passkeys.userId, userId),
+          eq(passkeys.credentialId, credentialId),
+          eq(passkeys.counter, expected),
+        ),
+      )
       .returning();
     return updated.length === 1;
   }

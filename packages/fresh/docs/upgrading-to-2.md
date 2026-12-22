@@ -66,11 +66,11 @@ passkeyAuth(app, {
 
 ### `setCounter` is now `updateCounter`
 
-- **Changed:** `updateCounter(credentialId, expected, next)` writes only while the counter is `expected`, and answers
-  `true` or `false`. Anything else is a 500.
+- **Changed:** `updateCounter(userId, credentialId, expected, next)` writes only while that user's passkey has the counter
+  `expected`, and answers `true` or `false`. Anything else is a 500.
 - **Affects:** every store.
-- **Do:** compare and write in one atomic step. Answer `true` when the passkey matched, also when `next` equals
-  `expected`.
+- **Do:** compare the user ID and the counter, and write, in one atomic step. Answer `true` when the passkey matched, also
+  when `next` equals `expected`.
 
 ### `hasAnyPasskeys` is optional
 
@@ -159,9 +159,9 @@ export class Store implements PasskeyStore {
     return 'created';
   }
 
-  updateCounter(credentialId: string, expected: number, next: number): boolean {
+  updateCounter(userId: string, credentialId: string, expected: number, next: number): boolean {
     const passkey = this.passkeys.get(credentialId);
-    if (passkey?.counter !== expected) {
+    if (passkey?.userId !== userId || passkey.counter !== expected) {
       return false;
     }
     this.passkeys.set(credentialId, { ...passkey, counter: next });

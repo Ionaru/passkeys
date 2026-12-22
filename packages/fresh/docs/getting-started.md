@@ -135,9 +135,9 @@ export class MemoryStore implements PasskeyStore {
     return 'created';
   }
 
-  updateCounter(credentialId: string, expected: number, next: number): boolean {
+  updateCounter(userId: string, credentialId: string, expected: number, next: number): boolean {
     const passkey = this.passkeys.get(credentialId);
-    if (passkey?.counter !== expected) {
+    if (passkey?.userId !== userId || passkey.counter !== expected) {
       return false;
     }
     this.passkeys.set(credentialId, { ...passkey, counter: next });

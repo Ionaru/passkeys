@@ -71,11 +71,19 @@ export interface PasskeyStore {
    */
   createPasskey(passkey: NewPasskey): MaybePromise<CreatePasskeyResult>;
   /**
-   * Sets the counter to `next`, only if it still is `expected`, in one atomic step. True when a passkey matched, also
-   * when `next` equals `expected`: synced passkeys always report 0. Some databases count changed rows only and would
-   * answer false then. False makes the sign-in fail.
+   * Sets the counter of this user's passkey to `next`, only if it still is `expected`, in one atomic step. True when a
+   * passkey matched, also when `next` equals `expected`: synced passkeys always report 0. Some databases count changed
+   * rows only and would answer false then. False makes the sign-in fail.
+   *
+   * Compare the user ID as well: the passkey can have been removed, and its ID registered to another account, since
+   * `findPasskey` returned it.
    */
-  updateCounter(credentialId: string, expected: number, next: number): MaybePromise<boolean>;
+  updateCounter(
+    userId: string,
+    credentialId: string,
+    expected: number,
+    next: number,
+  ): MaybePromise<boolean>;
   /** The name to show for an account when it gets another passkey. Null when the user does not exist. */
   findUsername(userId: string): MaybePromise<string | null>;
   /**

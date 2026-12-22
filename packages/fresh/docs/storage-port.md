@@ -11,14 +11,14 @@ Every method may return a value or a promise.
 
 ## `PasskeyStore`
 
-| Method                                        | Returns                      | What it must do                               |
-| --------------------------------------------- | ---------------------------- | --------------------------------------------- |
-| `findPasskey(credentialId)`                   | `StoredPasskey \| null`      | The passkey with this exact ID, of any user   |
-| `listPasskeys(userId)`                        | `readonly StoredPasskey[]`   | All passkeys of one user                      |
-| `createPasskey(passkey)`                      | `'created'` or `'duplicate'` | Insert, never overwrite                       |
-| `updateCounter(credentialId, expected, next)` | `boolean`                    | Set the counter only while it is `expected`   |
-| `findUsername(userId)`                        | `string \| null`             | The name to show when the user adds a passkey |
-| `hasAnyPasskeys()` (optional)                 | `boolean`                    | Whether any passkey exists                    |
+| Method                                                | Returns                      | What it must do                               |
+| ----------------------------------------------------- | ---------------------------- | --------------------------------------------- |
+| `findPasskey(credentialId)`                           | `StoredPasskey \| null`      | The passkey with this exact ID, of any user   |
+| `listPasskeys(userId)`                                | `readonly StoredPasskey[]`   | All passkeys of one user                      |
+| `createPasskey(passkey)`                              | `'created'` or `'duplicate'` | Insert, never overwrite                       |
+| `updateCounter(userId, credentialId, expected, next)` | `boolean`                    | Set the counter only while it is `expected`   |
+| `findUsername(userId)`                                | `string \| null`             | The name to show when the user adds a passkey |
+| `hasAnyPasskeys()` (optional)                         | `boolean`                    | Whether any passkey exists                    |
 
 ### `findPasskey`
 
@@ -39,8 +39,11 @@ rule.
 
 ### `updateCounter`
 
-Write `next` only if the stored counter is still `expected`, in one atomic step. Without that, two requests with the same
-signature could both pass, and a cloned authenticator would go unnoticed.
+Write `next` only if this user's passkey still has the counter `expected`, in one atomic step. Without that, two requests
+with the same signature could both pass, and a cloned authenticator would go unnoticed.
+
+Compare the user ID as well. Between the lookup and this call, the passkey can have been removed and its ID registered to
+another account.
 
 Answer `true` when a passkey matched, also when `next` equals `expected`: synced passkeys always report 0, and a counter
 of 0 stays valid at 0. Some databases count changed rows only and would answer `false` then. `false` refuses the sign-in.
@@ -199,10 +202,15 @@ export class KvStore implements PasskeyStore, ChallengeStore {
     return result.ok ? 'created' : 'duplicate';
   }
 
-  async updateCounter(credentialId: string, expected: number, next: number): Promise<boolean> {
+  async updateCounter(
+    userId: string,
+    credentialId: string,
+    expected: number,
+    next: number,
+  ): Promise<boolean> {
     const key = ['passkey', credentialId];
     const found = await this.kv.get<NewPasskey>(key);
-    if (found.value?.counter !== expected) {
+    if (found.value?.userId !== userId || found.value.counter !== expected) {
       return false;
     }
     if (next === expected) {
@@ -366,11 +374,22 @@ export class DrizzleStore implements PasskeyStore, ChallengeStore {
     return inserted.length === 1 ? 'created' : 'duplicate';
   }
 
-  async updateCounter(credentialId: string, expected: number, next: number): Promise<boolean> {
+  async updateCounter(
+    userId: string,
+    credentialId: string,
+    expected: number,
+    next: number,
+  ): Promise<boolean> {
     const updated = await this.database
       .update(passkeys)
       .set({ counter: next })
-      .where(and(eq(passkeys.credentialId, credentialId), eq(passkeys.counter, expected)))
+      .where(
+        and(
+          eq(passkeys.userId, userId),
+          eq(passkeys.credentialId, credentialId),
+          eq(passkeys.counter, expected),
+        ),
+      )
       .returning();
     return updated.length === 1;
   }
@@ -459,7 +478,7 @@ rows or only changed rows.
 
 - [ ] `findPasskey` compares the exact case and reads the latest data.
 - [ ] `createPasskey` is one atomic insert and never overwrites.
-- [ ] `updateCounter` compares and writes in one atomic step, and answers `true` for an unchanged counter.
+- [ ] `updateCounter` compares the user ID and the counter and writes in one atomic step, and answers `true` for an unchanged counter.
 - [ ] `counter` and `expiresAt` come back as numbers.
 - [ ] `takeChallenge` removes and returns in one atomic step, and keeps all fields.
 - [ ] Old challenges are deleted.

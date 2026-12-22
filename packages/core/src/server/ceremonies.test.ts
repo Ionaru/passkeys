@@ -685,7 +685,7 @@ test('a sign-in returns the stored passkey with the new counter and updates it o
     userVerified: true,
     backedUp: false,
   });
-  expect(world.spies.updateCounter.mock.calls).toEqual([[stored.credentialId, 4, 9]]);
+  expect(world.spies.updateCounter.mock.calls).toEqual([[userId, stored.credentialId, 4, 9]]);
 });
 
 test('a sign-in reports a backed up passkey and a user who was not verified', async () => {
@@ -730,6 +730,26 @@ test('a counter update that matches nothing fails the sign-in with a cause', asy
   expect((error as Error).cause).toBeDefined();
 });
 
+test('a credential ID that moves to another account during a sign-in fails it and stays unchanged', async () => {
+  const world = await createWorld();
+  const moved = { ...world.passkey, userId: otherUserId };
+  world.spies.findPasskey.mockImplementation(() => {
+    // The owner removes the passkey and someone else registers its ID, right after this lookup.
+    world.memory.passkeys.set(moved.credentialId, moved);
+    return world.passkey;
+  });
+  const { challengeId, options } = await world.ceremonies.beginAuthentication();
+  const response = await world.authenticator.authenticate(options, world.credential, {
+    counter: world.passkey.counter + 1,
+  });
+
+  await expect(
+    world.ceremonies.finishAuthentication({ challengeId, response }),
+  ).rejects.toBeInstanceOf(PasskeyVerificationFailed);
+
+  expect([...world.memory.passkeys.values()]).toEqual([moved]);
+});
+
 test('of two concurrent sign-ins with the same counter exactly one succeeds', async () => {
   const world = await createWorld();
   const attempts = [];
@@ -768,7 +788,7 @@ test('a synced passkey that always signs counter zero keeps signing in', async (
     ).resolves.toMatchObject({ passkey: { counter: 0 } });
   }
 
-  const expectedCall = [world.credential.id, 0, 0];
+  const expectedCall = [userId, world.credential.id, 0, 0];
   expect(world.spies.updateCounter.mock.calls).toEqual([expectedCall, expectedCall, expectedCall]);
 });
 

@@ -191,9 +191,9 @@ export function createRouteClient(settings: RouteClientSettings = {}): RouteClie
       interrupt('createPasskey');
       return memory.createPasskey(passkey);
     },
-    updateCounter: (credentialId, expected, next) => {
+    updateCounter: (userId, credentialId, expected, next) => {
       interrupt('updateCounter');
-      return memory.updateCounter(credentialId, expected, next);
+      return memory.updateCounter(userId, credentialId, expected, next);
     },
     findUsername: (userId) => {
       interrupt('findUsername');

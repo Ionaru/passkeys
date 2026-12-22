@@ -101,8 +101,8 @@ Implement `PasskeyStore` on your database. Two methods carry the security of the
 - `createPasskey` answers `'created'`, or `'duplicate'` when **any** user already has that credential ID. It never overwrites:
   the browser chooses the ID, so overwriting would give someone else's account away. Use an insert on a unique column.
   `onRegistered` stores the first passkey itself, under the same rule.
-- `updateCounter(credentialId, expected, next)` writes only while the stored counter still is `expected`, and answers whether
-  a passkey matched. Compare the ID with its exact case.
+- `updateCounter(userId, credentialId, expected, next)` writes only while the stored counter still is `expected`, and
+  answers whether a passkey of that user matched. Compare the ID with its exact case.
 
 A sign-up starts with a random `pendingUserId`, which you can use as the ID of the new user. Store the passkey's `userHandle`
 as well: a sign-in compares it with the one the passkey answers with, and skips that check when nothing is stored.
