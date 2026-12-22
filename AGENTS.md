@@ -2,8 +2,8 @@
 
 pnpm monorepo of WebAuthn passkey libraries (TypeScript 7, Vitest, oxlint/oxfmt, Changesets), published to JSR
 with `deno publish`: `packages/core` (`@ionaru/passkeys`), `packages/effect` (`@ionaru/effect-passkeys`),
-`packages/fresh` (`@ionaru/fresh-passkeys`). Core and fresh are written; effect is a placeholder until its code moves
-here.
+`packages/fresh` (`@ionaru/fresh-passkeys`), `packages/qwik` (`@ionaru/qwik-passkeys`). Core, fresh and qwik are written;
+effect is a placeholder until its code moves here.
 
 ## Naming
 
@@ -42,7 +42,10 @@ here.
 - An error's own message never reaches a client. `routes.ts` has the fixed text for every tag.
 - `fresh` only mounts core's routes on a Fresh app and re-exports what a host needs. Behaviour belongs in core. Its
   `./client` may only re-export `@ionaru/passkeys/client` (lint).
-- Adapters (`effect`, `fresh`) depend on core through `"@ionaru/passkeys": "workspace:*"`.
+- `qwik` does the same for Qwik Router v2 (`@qwik.dev/*`, not Qwik 1), as an `onRequest` handler for a plugin file. It has no
+  `$` code: Qwik's optimizer skips a plain `.js` file of a package without an error. Code with a `$` would need a
+  `*.qwik.ts` file and `@qwik.dev/core` in `dependencies`.
+- Adapters (`effect`, `fresh`, `qwik`) depend on core through `"@ionaru/passkeys": "workspace:*"`.
 - Source is `.ts` with `.ts` import extensions. Exports point at `./src/*.ts`; there is no build step.
 - Everything exported has an explicit type (`isolatedDeclarations`).
 
@@ -58,6 +61,8 @@ here.
   `deno publish` fails when published code imports from it.
 - Tests of `fresh` run a real Fresh `App` in their own Vitest project, `unit-fresh`: `vitest.setup.fresh.ts` stubs the
   `Deno.env` that Fresh reads while it loads.
+- Tests of `qwik` send requests through Qwik Router's own request handler, in the project `unit-qwik`. No build runs: an
+  alias in `vitest.config.ts` replaces the module that Qwik's Vite plugin generates.
 - `runtime-tests/` holds the Deno smoke test, using `Deno.test` and `node:assert`.
 - Vitest's typecheck project uses the explicit `tsconfig.typecheck.json`. Without one it checks no file.
 
@@ -71,6 +76,10 @@ here.
   a flat map of string paths. The script fails on `catalog:` dependencies and on packages missing from the workspace.
 - Every member must be listed in the root `deno.json` workspace.
 - Published packages use plain version ranges, never `catalog:`. The repo has no catalogs.
+- JSR has no peer dependencies. A framework goes in `dependencies` with a caret and the lowest version that passes the tests,
+  so that a host in that range keeps one copy. A host outside it gets a second copy without a warning. `qwik` also
+  pins `@qwik.dev/router` and `@qwik.dev/core` in `devDependencies`: Deno has no lockfile here, and two versions of them do
+  not load together. Move both pins at every Qwik release, and the version under "Tested with" in its README.
 - `nodeModulesDir` stays `none` in the root `deno.json`.
 - Each `deno.json` excludes tests, `test-support/`, `package.json` and `tsconfig*.json` from the published files.
 - Release is manual (`release.yaml`, `workflow_dispatch`). Never run `deno publish` without `--dry-run` locally.

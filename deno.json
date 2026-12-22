@@ -1,5 +1,5 @@
 {
-  "workspace": ["./packages/core", "./packages/effect", "./packages/fresh"],
+  "workspace": ["./packages/core", "./packages/effect", "./packages/fresh", "./packages/qwik"],
   "nodeModulesDir": "none",
   "lock": false,
   "compilerOptions": {

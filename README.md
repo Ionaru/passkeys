@@ -1,15 +1,16 @@
 # passkeys
 
-A pnpm monorepo of TypeScript libraries for WebAuthn passkeys, published to JSR. The core package and
-the Fresh plugin are written but not published yet. The Effect package is a placeholder until its code moves here.
+A pnpm monorepo of TypeScript libraries for WebAuthn passkeys, published to JSR. The core package and the plugins for
+Fresh and Qwik are written but not published yet. The Effect package is a placeholder until its code moves here.
 
 ## Packages
 
-| Directory         | Name                      | Version | Notes                                               |
-| ----------------- | ------------------------- | ------- | --------------------------------------------------- |
-| `packages/core`   | `@ionaru/passkeys`        | 0.0.0   | Core: `./api`, `./server`, `./client`, `./testing`. |
-| `packages/effect` | `@ionaru/effect-passkeys` | 0.0.0   | Effect bindings, depends on core and `effect`.      |
-| `packages/fresh`  | `@ionaru/fresh-passkeys`  | 1.1.0   | Fresh 2.x plugin, depends on core and `@fresh/core` |
+| Directory         | Name                      | Version | Notes                                                  |
+| ----------------- | ------------------------- | ------- | ------------------------------------------------------ |
+| `packages/core`   | `@ionaru/passkeys`        | 0.0.0   | Core: `./api`, `./server`, `./client`, `./testing`.    |
+| `packages/effect` | `@ionaru/effect-passkeys` | 0.0.0   | Effect bindings, depends on core and `effect`.         |
+| `packages/fresh`  | `@ionaru/fresh-passkeys`  | 1.1.0   | Fresh 2.x plugin, depends on core and `@fresh/core`    |
+| `packages/qwik`   | `@ionaru/qwik-passkeys`   | 0.0.0   | Qwik v2 plugin, depends on core and `@qwik.dev/router` |
 
 ## Stack
 

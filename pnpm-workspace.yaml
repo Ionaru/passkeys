@@ -5,6 +5,7 @@ packages:
 # the root package.json, so a published package using `catalog:` would be
 # unfurled wrongly by `deno publish`. Members use plain version ranges.
 
-# esbuild arrives via @fresh/core and needs no install script here.
+# esbuild arrives via @fresh/core and sharp via @qwik.dev/router. Neither needs its install script here.
 allowBuilds:
   esbuild: false
+  sharp: false

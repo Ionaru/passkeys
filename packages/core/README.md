@@ -5,7 +5,8 @@ Passkey (WebAuthn) sign-up and sign-in for any server and framework with Web API
 The library runs the ceremonies: it creates challenges, verifies what the browser sends back and keeps signature counters.
 Your application keeps its own users, sessions and database. There is no UI in it.
 
-For Fresh, use [`@ionaru/fresh-passkeys`](https://jsr.io/@ionaru/fresh-passkeys). For Effect, use
+For Fresh, use [`@ionaru/fresh-passkeys`](https://jsr.io/@ionaru/fresh-passkeys). For Qwik v2, use
+[`@ionaru/qwik-passkeys`](https://jsr.io/@ionaru/qwik-passkeys). For Effect, use
 [`@ionaru/effect-passkeys`](https://jsr.io/@ionaru/effect-passkeys).
 
 ## Install

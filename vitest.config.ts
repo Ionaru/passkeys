@@ -17,7 +17,12 @@ export default defineConfig({
           name: 'unit',
           environment: 'node',
           include: ['packages/*/src/**/*.test.ts', 'scripts/**/*.test.ts'],
-          exclude: ['packages/fresh/**', '**/*.browser.test.ts', '**/node_modules/**'],
+          exclude: [
+            'packages/fresh/**',
+            'packages/qwik/**',
+            '**/*.browser.test.ts',
+            '**/node_modules/**',
+          ],
           typecheck: {
             enabled: true,
             include: ['packages/*/src/**/*.test-d.ts'],
@@ -34,6 +39,24 @@ export default defineConfig({
           include: ['packages/fresh/src/**/*.test.ts'],
           exclude: ['**/*.browser.test.ts', '**/node_modules/**'],
           setupFiles: ['./vitest.setup.fresh.ts'],
+        },
+      },
+      {
+        // The router imports the virtual module that its Vite plugin generates, so Vite has to process the router.
+        resolve: {
+          alias: {
+            '@qwik-router-config': new URL(
+              './packages/qwik/src/test-support/router-config.ts',
+              import.meta.url,
+            ).pathname,
+          },
+        },
+        test: {
+          name: 'unit-qwik',
+          environment: 'node',
+          include: ['packages/qwik/src/**/*.test.ts'],
+          exclude: ['**/*.browser.test.ts', '**/node_modules/**'],
+          server: { deps: { inline: [/@qwik\.dev\/router/] } },
         },
       },
       {

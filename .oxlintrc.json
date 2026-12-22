@@ -156,7 +156,7 @@
       }
     },
     {
-      "files": ["packages/fresh/src/client/**"],
+      "files": ["packages/fresh/src/client/**", "packages/qwik/src/client/**"],
       "rules": {
         "no-restricted-imports": [
           "error",

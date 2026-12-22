@@ -1,0 +1,20 @@
+import { expect, test } from 'vitest';
+
+import * as entryPoint from '@ionaru/qwik-passkeys/server';
+import * as core from '@ionaru/passkeys/server';
+
+const reExported = [
+  'createMemoryChallengeStore',
+  'PasskeyAlreadyRegistered',
+  'PasskeyError',
+] as const;
+
+test('the server entry point exports exactly the documented values', () => {
+  expect(Object.keys(entryPoint).toSorted()).toStrictEqual(
+    ['passkeyAuth', ...reExported].toSorted(),
+  );
+});
+
+test.each(reExported)('%s is the same object as in core', (name) => {
+  expect(entryPoint[name]).toBe(core[name]);
+});
