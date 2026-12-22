@@ -5,7 +5,7 @@
   "format": "auto",
   "changelog": "@changesets/cli/changelog",
   "commit": false,
-  "ignore": [],
+  "ignore": ["@ionaru/effect-passkeys"],
   "fixed": [],
   "linked": [],
   "updateInternalDependencies": "patch",

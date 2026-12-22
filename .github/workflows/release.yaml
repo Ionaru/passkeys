@@ -1,6 +1,6 @@
-# Do not dispatch this workflow until the placeholder packages are replaced with
-# real code. Each JSR package must also be linked to this GitHub repository in
-# its JSR settings, otherwise the OIDC publish is rejected.
+# Publishes every package whose version is not on JSR yet. Each JSR package must
+# be linked to this GitHub repository in its JSR settings, otherwise the OIDC
+# publish is rejected. The Effect placeholder has "publish": false.
 name: Release
 
 on:

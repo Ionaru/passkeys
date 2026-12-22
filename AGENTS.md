@@ -82,4 +82,6 @@ effect is a placeholder until its code moves here.
   not load together. Move both pins at every Qwik release, and the version under "Tested with" in its README.
 - `nodeModulesDir` stays `none` in the root `deno.json`.
 - Each `deno.json` excludes tests, `test-support/`, `package.json` and `tsconfig*.json` from the published files.
+- The effect placeholder stays off JSR: `"publish": false` in its `deno.json` and `ignore` in `.changeset/config.json`.
+  Remove both when its code moves here. Until then no changeset may name it.
 - Release is manual (`release.yaml`, `workflow_dispatch`). Never run `deno publish` without `--dry-run` locally.

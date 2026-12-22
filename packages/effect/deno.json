@@ -5,13 +5,5 @@
   "exports": {
     ".": "./src/mod.ts"
   },
-  "publish": {
-    "exclude": [
-      "**/*.test.ts",
-      "**/*.test-d.ts",
-      "**/test-support/**",
-      "package.json",
-      "tsconfig*.json"
-    ]
-  }
+  "publish": false
 }

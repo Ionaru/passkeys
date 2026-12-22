@@ -45,8 +45,9 @@ VS Code does not bundle TypeScript 7 yet. Install the recommended `TypeScriptTea
 
 ## Publishing
 
-Release is manual-only until the placeholders are replaced: `.github/workflows/release.yaml` runs on
-`workflow_dispatch` only, and every JSR package must first be linked to this repository in its JSR settings.
+Release is manual: `.github/workflows/release.yaml` runs on `workflow_dispatch` only, and every JSR package must first be
+linked to this repository in its JSR settings. The Effect placeholder is kept out with `"publish": false` in its
+`deno.json` and `ignore` in `.changeset/config.json`. Remove both when its code moves here.
 The version workflow opens a "Version packages" pull request from the changesets, and never publishes.
 Changesets bumps `package.json` only, and each package's `deno.json` carries its own mandatory version.
 The version workflow runs `pnpm sync` after `changeset version`, so the bumped `package.json` fields reach `deno.json`.
