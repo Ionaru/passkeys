@@ -42,6 +42,13 @@
           "it.flakyTest"
         ]
       }
+    ],
+    "id-length": [
+      "error",
+      {
+        "min": 2,
+        "properties": "never"
+      }
     ]
   },
   "overrides": [
@@ -59,6 +66,99 @@
             "message": "Package source uses Web APIs only: no Node globals. Use Uint8Array."
           }
         ]
+      }
+    },
+    {
+      "files": ["packages/core/src/api/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@simplewebauthn/browser",
+                "allowTypeImports": true,
+                "message": "The api entry takes only types from @simplewebauthn/browser."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["**", "!./**", "!@simplewebauthn/browser"],
+                "message": "The api entry is shared by browsers and servers: import only files below ./."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/core/src/client/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**", "!./**", "!../api/**", "!../shared/**", "!@simplewebauthn/browser"],
+                "message": "The client entry runs in browsers: import only @simplewebauthn/browser, ../api, ../shared and files below ./."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/core/src/shared/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**", "!./**", "!../api/**"],
+                "message": "Shared code runs in browsers and servers: import only ../api and files below ./."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/core/src/server/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../client/**", "../testing/**", "@simplewebauthn/browser", "node:*"],
+                "message": "The server entry imports no browser, testing or Node code."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/core/src/testing/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**", "!./**", "!../api/**", "!@simplewebauthn/browser"],
+                "message": "The testing entry must not load the server library: import only @simplewebauthn/browser, ../api and files below ./."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test-d.ts"],
+      "rules": {
+        "no-restricted-imports": "off"
       }
     },
     {

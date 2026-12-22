@@ -2,8 +2,16 @@
   "name": "@ionaru/effect-passkeys",
   "version": "0.0.0",
   "license": "MIT",
-  "exports": { ".": "./src/mod.ts" },
+  "exports": {
+    ".": "./src/mod.ts"
+  },
   "publish": {
-    "exclude": ["**/*.test.ts", "**/*.test-d.ts", "package.json", "tsconfig*.json"]
+    "exclude": [
+      "**/*.test.ts",
+      "**/*.test-d.ts",
+      "**/test-support/**",
+      "package.json",
+      "tsconfig*.json"
+    ]
   }
 }

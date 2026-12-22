@@ -1,8 +1,9 @@
 # AGENTS.md
 
 pnpm monorepo of WebAuthn passkey libraries (TypeScript 7, Vitest, oxlint/oxfmt, Changesets), published to JSR
-with `deno publish`. Packages are placeholders for now: `packages/core` (`@ionaru/passkeys`),
-`packages/effect` (`@ionaru/effect-passkeys`), `packages/fresh` (`@ionaru/fresh-passkeys`).
+with `deno publish`: `packages/core` (`@ionaru/passkeys`), `packages/effect` (`@ionaru/effect-passkeys`),
+`packages/fresh` (`@ionaru/fresh-passkeys`). Core is written; effect and fresh are placeholders until their code
+moves here.
 
 ## Naming
 
@@ -12,6 +13,8 @@ with `deno publish`. Packages are placeholders for now: `packages/core` (`@ionar
   - Use `message`, not `msg`.
   - Use `request`, not `req`; `response`, not `res`.
 - Apply the same rules to type parameters (generics): use `Type`, `Element`, `Key`, etc., not `T`, `E`, `K`.
+- Constants are camelCase and name their unit: `challengeTimeToLiveMilliseconds`.
+- Lint (`id-length`) only catches single letters. The rest is up to you.
 
 ## Commands
 
@@ -26,7 +29,16 @@ with `deno publish`. Packages are placeholders for now: `packages/core` (`@ionar
 ## Architecture
 
 - `core` uses Web APIs only: no Node globals (`process`, `Buffer`), enforced by lint.
-- The `./client` export of core ships to browsers. Keep server code out of it.
+- `core` has four entry points and no `.` export. Lint enforces what each may import:
+  - `./api`: types and constants shared by browsers and servers. Imports nothing but types from
+    `@simplewebauthn/browser`.
+  - `./client`: ships to browsers. Imports `./api` and `@simplewebauthn/browser`, never server code.
+  - `./server`: imports `./api` and `@simplewebauthn/server`.
+  - `./testing`: the software authenticator. Imports `./api` and `@simplewebauthn/browser`, not the server library.
+- `core/src/shared/` holds internal code that both `./client` and `./server` use. It is no entry point.
+- `core`'s server has two layers: `verification.ts` and `checkChallenge` know no storage or clock (the Effect adapter
+  builds on those), and `ceremonies.ts` and `routes.ts` add storage and HTTP.
+- An error's own message never reaches a client. `routes.ts` has the fixed text for every tag.
 - Adapters (`effect`, `fresh`) depend on core through `"@ionaru/passkeys": "workspace:*"`.
 - Source is `.ts` with `.ts` import extensions. Exports point at `./src/*.ts`; there is no build step.
 - Everything exported has an explicit type (`isolatedDeclarations`).
@@ -35,6 +47,12 @@ with `deno publish`. Packages are placeholders for now: `packages/core` (`@ionar
 
 - Unit tests: `packages/*/src/**/*.test.ts` (Node). Type tests: `*.test-d.ts`. Browser tests:
   `*.browser.test.ts` (chromium, firefox, webkit via Playwright).
+- `packages/core/src/end-to-end.browser.test.ts` runs the real client and routes against virtual authenticators:
+  Playwright's `Credentials` in every browser, and Chromium's own (DevTools protocol) in Chromium. Playwright's replaces
+  `navigator.credentials` with a script that always verifies the user and does not check the relying party ID, so test
+  the browser's own rules with Chromium's.
+- Test helpers and fixtures go in a `test-support/` directory below `src/`. It is never published, and
+  `deno publish` fails when published code imports from it.
 - `runtime-tests/` holds the Deno smoke test, using `Deno.test` and `node:assert`.
 - Vitest's typecheck project uses the explicit `tsconfig.typecheck.json`. Without one it checks no file.
 
@@ -49,5 +67,5 @@ with `deno publish`. Packages are placeholders for now: `packages/core` (`@ionar
 - Every member must be listed in the root `deno.json` workspace.
 - Published packages use plain version ranges, never `catalog:`. The repo has no catalogs.
 - `nodeModulesDir` stays `none` in the root `deno.json`.
-- Each `deno.json` excludes tests, `package.json` and `tsconfig*.json` from the published files.
+- Each `deno.json` excludes tests, `test-support/`, `package.json` and `tsconfig*.json` from the published files.
 - Release is manual (`release.yaml`, `workflow_dispatch`). Never run `deno publish` without `--dry-run` locally.

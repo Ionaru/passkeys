@@ -3,6 +3,8 @@
   "nodeModulesDir": "none",
   "lock": false,
   "compilerOptions": {
-    "lib": ["deno.ns", "dom", "dom.iterable", "esnext"]
+    "lib": ["deno.ns", "dom", "dom.iterable", "esnext"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true
   }
 }

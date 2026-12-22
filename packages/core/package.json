@@ -5,10 +5,16 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/mod.ts",
-    "./client": "./src/client/mod.ts"
+    "./api": "./src/api/mod.ts",
+    "./server": "./src/server/mod.ts",
+    "./client": "./src/client/mod.ts",
+    "./testing": "./src/testing/mod.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@simplewebauthn/browser": "jsr:^14.2.0",
+    "@simplewebauthn/server": "jsr:^14.2.1"
   }
 }

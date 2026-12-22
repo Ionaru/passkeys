@@ -1,5 +1,13 @@
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
+import type { BrowserCommand } from 'vitest/node';
+
+/** Answers the passkey prompts of the page with Playwright's virtual authenticator, starting without any passkey. */
+const plugInPlaywrightAuthenticator: BrowserCommand = async ({ context }) => {
+  await context.credentials.install();
+  const passkeys = await context.credentials.get();
+  await Promise.all(passkeys.map(({ id }) => context.credentials.delete(id)));
+};
 
 export default defineConfig({
   test: {
@@ -26,6 +34,7 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
+            commands: { plugInPlaywrightAuthenticator },
             provider: playwright(),
             instances: [{ browser: 'chromium' }, { browser: 'firefox' }, { browser: 'webkit' }],
           },
