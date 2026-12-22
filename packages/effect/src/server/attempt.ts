@@ -1,13 +1,5 @@
-import { type MaybePromise, PasskeyError } from '@ionaru/passkeys/server';
+import { describeErrorForLog, type MaybePromise, PasskeyError } from '@ionaru/passkeys/server';
 import { Effect } from 'effect';
-
-const maximumLoggedReasonCharacters = 300;
-
-/** The reason can quote the client's input, so keep it short and on one line. */
-function describeReason(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
-  return text.slice(0, maximumLoggedReasonCharacters).replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
-}
 
 /** Logs why the server refuses a ceremony, and fails with `refusal`, which does not carry that reason. */
 export const refuse = <Refusal extends { readonly _tag: string }>(
@@ -15,7 +7,7 @@ export const refuse = <Refusal extends { readonly _tag: string }>(
   reason: unknown,
 ): Effect.Effect<never, Refusal> =>
   Effect.andThen(
-    Effect.logWarning(`passkeys: ${refusal._tag}: ${describeReason(reason)}`),
+    Effect.logWarning(`passkeys: ${refusal._tag}: ${describeErrorForLog(reason)}`),
     Effect.fail(refusal),
   );
 

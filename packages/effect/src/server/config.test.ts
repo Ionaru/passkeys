@@ -49,15 +49,6 @@ describe('PasskeyConfig.layer', () => {
     readonly change: Partial<PasskeyConfigShape>;
   }> = [
     { reason: 'an rpId with a scheme', change: { rpId: 'https://example.com' } },
-    {
-      reason: 'an expectedOrigin with a path',
-      change: { expectedOrigin: 'https://example.com/login' },
-    },
-    { reason: 'an empty origin list', change: { expectedOrigin: [] } },
-    {
-      reason: 'an unknown userVerification',
-      change: { userVerification: 'sometimes' as unknown as 'required' },
-    },
     { reason: 'a blank defaultPasskeyName', change: { defaultPasskeyName: '   ' } },
     {
       reason: 'a defaultPasskeyName of 101 characters',

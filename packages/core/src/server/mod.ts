@@ -4,7 +4,8 @@
  * - `createPasskeyRoutes` gives you ready-made HTTP endpoints.
  * - `createPasskeyCeremonies` gives you the ceremonies without HTTP.
  * - `createRegistrationOptions`, `verifyRegistration`, `createAuthenticationOptions`, `verifyAuthentication` and
- *   `checkChallenge` are the building blocks without storage, for a host that needs its own order of steps.
+ *   `checkChallenge` are the building blocks without storage, for a host that needs its own order of steps. Such a host
+ *   also needs `isChallengeId` and `describeErrorForLog`, for what it does with a client's input.
  *
  * @module
  */
@@ -17,7 +18,12 @@ export type {
   PasskeyCeremoniesOptions,
   VerifiedRegistration,
 } from './ceremonies.ts';
-export { ChallengePurpose, checkChallenge, createMemoryChallengeStore } from './challenges.ts';
+export {
+  ChallengePurpose,
+  checkChallenge,
+  createMemoryChallengeStore,
+  isChallengeId,
+} from './challenges.ts';
 export type {
   AddChallengeEntry,
   AuthenticateChallengeEntry,
@@ -30,6 +36,7 @@ export type {
   RegisterChallengeEntry,
 } from './challenges.ts';
 export {
+  describeErrorForLog,
   PasskeyAlreadyRegistered,
   PasskeyChallengeInvalid,
   PasskeyChallengeNotOwned,

@@ -11,6 +11,7 @@ import {
   checkChallenge,
   createAuthenticationOptions,
   createRegistrationOptions,
+  isChallengeId,
   type IssuedChallenge,
   userHandleFromUserId,
   verifyAuthentication,
@@ -86,9 +87,6 @@ export const toPasskey = (stored: StoredPasskey): Passkey => ({
   backedUp: stored.backedUp,
 });
 
-/** What `crypto.randomUUID()` returns. */
-const challengeIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
-
 const putChallenge = <Options extends RegistrationOptions | AuthenticationOptions>(
   options: Options,
   toEntry: (issued: IssuedChallenge) => ChallengeEntry,
@@ -118,7 +116,7 @@ const takeChallenge = <Purpose extends ChallengePurpose>(
   PasskeyChallenges
 > =>
   Effect.gen(function* () {
-    if (typeof challengeId !== 'string' || !challengeIdPattern.test(challengeId)) {
+    if (!isChallengeId(challengeId)) {
       return yield* Effect.fail(new PasskeyChallengeInvalid());
     }
     const challenges = yield* PasskeyChallenges;

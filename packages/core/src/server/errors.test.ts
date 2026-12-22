@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import {
+  describeErrorForLog,
   PasskeyAlreadyRegistered,
   PasskeyChallengeInvalid,
   PasskeyChallengeNotOwned,
@@ -42,4 +43,20 @@ test.each(errorClasses)('$className keeps the cause it is given', ({ ErrorClass 
   const cause = new Error('underlying failure');
 
   expect(new ErrorClass({ cause }).cause).toBe(cause);
+});
+
+test.each([
+  { what: 'an error', error: new Error('The signature is not valid') },
+  { what: 'a text', error: 'The signature is not valid' },
+])('$what is described for a log by its text', ({ error }) => {
+  expect(describeErrorForLog(error)).toBe('The signature is not valid');
+});
+
+test('Security: a long text with line breaks is one short line in a log', () => {
+  const text = `one\r\ntwo\u2028three\u2029four\u001B${'a'.repeat(400)}`;
+
+  const line = describeErrorForLog(new Error(text));
+
+  expect(line).toMatch(/^one two three four a+$/);
+  expect(line.length).toBeLessThanOrEqual(300);
 });

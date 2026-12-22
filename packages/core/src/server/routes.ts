@@ -9,7 +9,7 @@ import type {
   PasskeyCeremoniesOptions,
   VerifiedRegistration,
 } from './ceremonies.ts';
-import { isPasskeyError } from './errors.ts';
+import { describeErrorForLog, isPasskeyError } from './errors.ts';
 import { hasJsonMediaType, readJsonBody } from './json-body.ts';
 import { assertOrigins } from './relying-party.ts';
 import type { MaybePromise } from './store.ts';
@@ -128,14 +128,6 @@ class RejectedInput extends Error {
   }
 }
 
-const maximumLoggedCauseCharacters = 300;
-
-/** The cause can quote the client's input, so keep it short and on one line. */
-function describeCause(cause: unknown): string {
-  const text = cause instanceof Error ? cause.message : String(cause);
-  return text.slice(0, maximumLoggedCauseCharacters).replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
-}
-
 /** The default `onError`: server faults in full, refused ceremonies in a line. */
 function logError(error: unknown): void {
   if (!isPasskeyError(error)) {
@@ -144,7 +136,7 @@ function logError(error: unknown): void {
   }
   const summary = `passkeys: ${passkeyErrorStatus[error._tag]} ${error._tag}`;
   if (error.cause !== undefined) {
-    console.warn(`${summary}: ${describeCause(error.cause)}`);
+    console.warn(`${summary}: ${describeErrorForLog(error.cause)}`);
   } else if (error._tag === 'PasskeyChallengeNotOwned') {
     console.warn(summary);
   }

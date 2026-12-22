@@ -1,5 +1,5 @@
 import type { AuthenticationOptions, PasskeyChallenge, RegistrationOptions } from '../api/types.ts';
-import { ChallengePurpose, checkChallenge } from './challenges.ts';
+import { ChallengePurpose, checkChallenge, isChallengeId } from './challenges.ts';
 import type { ChallengeEntry, ChallengeStore } from './challenges.ts';
 import {
   PasskeyAlreadyRegistered,
@@ -94,9 +94,6 @@ export interface PasskeyCeremonies {
   finishAuthentication(input: FinishCeremonyInput): Promise<AuthenticationResult>;
 }
 
-/** What `crypto.randomUUID()` returns. */
-const challengeIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
-
 /** Binds the ceremonies to a site and its storage. Throws a `TypeError` when a setting can never work. */
 export function createPasskeyCeremonies(options: PasskeyCeremoniesOptions): PasskeyCeremonies {
   assertRelyingPartyConfig(options);
@@ -117,7 +114,7 @@ export function createPasskeyCeremonies(options: PasskeyCeremoniesOptions): Pass
 
   /** The store deletes what it finds, so it only sees IDs that `saveChallenge` can have given it. */
   const takeChallenge = async (challengeId: unknown): Promise<ChallengeEntry | null> => {
-    if (typeof challengeId !== 'string' || !challengeIdPattern.test(challengeId)) {
+    if (!isChallengeId(challengeId)) {
       throw new PasskeyChallengeInvalid();
     }
     return await challenges.takeChallenge(challengeId);

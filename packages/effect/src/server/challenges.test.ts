@@ -16,19 +16,6 @@ const registerEntry: ChallengeEntry = {
   username: 'ann',
 };
 
-const addEntry: ChallengeEntry = {
-  purpose: 'add',
-  challenge: 'add-challenge',
-  expiresAt,
-  userId: 'user-1',
-};
-
-const authenticateEntry = (challenge: string): ChallengeEntry => ({
-  purpose: 'authenticate',
-  challenge,
-  expiresAt,
-});
-
 describe('PasskeyChallenges.memory', () => {
   it.effect('gives an entry only once', () =>
     Effect.gen(function* () {
@@ -41,62 +28,31 @@ describe('PasskeyChallenges.memory', () => {
     }).pipe(Effect.provide(PasskeyChallenges.memory())),
   );
 
-  it.effect('gives none for an unknown ID', () =>
+  it.effect('has an entry until expiresAt by the clock of Effect', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(startMilliseconds);
       const challenges = yield* PasskeyChallenges;
       yield* challenges.put('first', registerEntry);
-
-      assert.deepStrictEqual(yield* challenges.take('unknown'), Option.none());
-    }).pipe(Effect.provide(PasskeyChallenges.memory())),
-  );
-
-  it.effect('has an entry 1 ms before expiresAt', () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(startMilliseconds);
-      const challenges = yield* PasskeyChallenges;
-      yield* challenges.put('first', registerEntry);
+      yield* challenges.put('second', registerEntry);
 
       yield* TestClock.setTime(expiresAt - 1);
-
       assert.deepStrictEqual(yield* challenges.take('first'), Option.some(registerEntry));
+
+      yield* TestClock.setTime(expiresAt);
+      assert.deepStrictEqual(yield* challenges.take('second'), Option.none());
     }).pipe(Effect.provide(PasskeyChallenges.memory())),
   );
 
-  it.effect('no longer has an entry at expiresAt', () =>
+  it.effect('keeps no more entries than capacityPerPurpose', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(startMilliseconds);
       const challenges = yield* PasskeyChallenges;
       yield* challenges.put('first', registerEntry);
-
-      yield* TestClock.setTime(expiresAt);
-
-      assert.deepStrictEqual(yield* challenges.take('first'), Option.none());
-    }).pipe(Effect.provide(PasskeyChallenges.memory())),
-  );
-
-  it.effect('drops the oldest entry of a full purpose and none of another purpose', () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(startMilliseconds);
-      const challenges = yield* PasskeyChallenges;
-      yield* challenges.put('register', registerEntry);
-      yield* challenges.put('add', addEntry);
-      yield* challenges.put('first', authenticateEntry('first-challenge'));
-      yield* challenges.put('second', authenticateEntry('second-challenge'));
-      yield* challenges.put('third', authenticateEntry('third-challenge'));
+      yield* challenges.put('second', registerEntry);
 
       assert.deepStrictEqual(yield* challenges.take('first'), Option.none());
-      assert.deepStrictEqual(
-        yield* challenges.take('second'),
-        Option.some(authenticateEntry('second-challenge')),
-      );
-      assert.deepStrictEqual(
-        yield* challenges.take('third'),
-        Option.some(authenticateEntry('third-challenge')),
-      );
-      assert.deepStrictEqual(yield* challenges.take('register'), Option.some(registerEntry));
-      assert.deepStrictEqual(yield* challenges.take('add'), Option.some(addEntry));
-    }).pipe(Effect.provide(PasskeyChallenges.memory({ capacityPerPurpose: 2 }))),
+      assert.deepStrictEqual(yield* challenges.take('second'), Option.some(registerEntry));
+    }).pipe(Effect.provide(PasskeyChallenges.memory({ capacityPerPurpose: 1 }))),
   );
 
   it.effect('starts every build of the layer empty', () =>

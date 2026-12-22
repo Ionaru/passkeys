@@ -66,6 +66,8 @@ with `deno publish`: `packages/core` (`@ionaru/passkeys`), `packages/effect` (`@
   the browser's own rules with Chromium's.
 - Test helpers and fixtures go in a `test-support/` directory below `src/`. It is never published, and
   `deno publish` fails when published code imports from it.
+- What core does is tested in core only. Tests of an adapter cover what the adapter adds: for `effect` the order of its steps, its
+  errors and log, the unit of work and Effect's clock, not each reason why a response does not verify.
 - Tests of `fresh` run a real Fresh `App` in their own Vitest project, `unit-fresh`: `vitest.setup.fresh.ts` stubs the
   `Deno.env` that Fresh reads while it loads.
 - Tests of `qwik` send requests through Qwik Router's own request handler, in the project `unit-qwik`. No build runs: an

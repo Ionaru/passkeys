@@ -68,6 +68,17 @@ export interface ChallengeStore {
   takeChallenge(challengeId: string): MaybePromise<ChallengeEntry | null>;
 }
 
+/** What `crypto.randomUUID()` returns. */
+const challengeIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
+
+/**
+ * Whether a client's challenge ID looks like one from `crypto.randomUUID()`, which is what the ceremonies issue. Ask this
+ * before a store gets the ID: the store deletes what it finds, and an ID of another form could name something else in it.
+ */
+export function isChallengeId(value: unknown): value is string {
+  return typeof value === 'string' && challengeIdPattern.test(value);
+}
+
 /** What `checkChallenge` needs to know for each purpose. */
 export interface ChallengeExpectations {
   readonly register: { readonly now: number };

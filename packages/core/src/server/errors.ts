@@ -34,6 +34,17 @@ export function isPasskeyError(error: unknown): error is PasskeyError {
   );
 }
 
+const maximumLoggedCharacters = 300;
+
+/**
+ * What went wrong, as text for a log: on one line and at most 300 characters, because it can quote the client's input. Pass
+ * the `cause` of a `PasskeyError`, or the error itself when it has none.
+ */
+export function describeErrorForLog(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.slice(0, maximumLoggedCharacters).replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
+}
+
 /** The challenge is unknown, expired, already used or issued for another purpose. */
 export class PasskeyChallengeInvalid extends PasskeyError {
   declare readonly _tag: 'PasskeyChallengeInvalid';

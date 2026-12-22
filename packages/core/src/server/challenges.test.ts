@@ -6,6 +6,7 @@ import { expect, test } from 'vitest';
 import {
   checkChallenge,
   createMemoryChallengeStore,
+  isChallengeId,
   PasskeyChallengeInvalid,
   PasskeyChallengeNotOwned,
 } from '@ionaru/passkeys/server';
@@ -137,6 +138,20 @@ test('an expired entry is invalid without a cause, because the client is at faul
   expect(() => check(createEntry('authenticate', now), 'authenticate', { now })).toThrow(
     expect.not.objectContaining({ cause: expect.anything() }),
   );
+});
+
+test('a UUID is a challenge ID', () => {
+  expect(isChallengeId(crypto.randomUUID())).toBe(true);
+});
+
+test.each([
+  { description: 'another text', value: 'user:ada' },
+  { description: 'a UUID with text before it', value: `user:${crypto.randomUUID()}` },
+  { description: 'a UUID with text behind it', value: `${crypto.randomUUID()}:user` },
+  { description: 'a list of one UUID', value: [crypto.randomUUID()] },
+  { description: 'undefined', value: undefined },
+])('Security: $description is no challenge ID', ({ value }) => {
+  expect(isChallengeId(value)).toBe(false);
 });
 
 test.each(purposes)('the memory store hands out a saved %s entry only once', (purpose) => {

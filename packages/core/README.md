@@ -163,7 +163,8 @@ to you:
 
 Below that, `verifyRegistration`, `verifyAuthentication` and `checkChallenge` have no storage at all. With those you also have to
 take each challenge only once, refuse a credential ID that any user already has, and update the counter only while it still
-has the value you verified against.
+has the value you verified against. A client can choose the challenge ID and part of an error's text: check the ID with
+`isChallengeId` before you look it up, and write a reason to the log with `describeErrorForLog`.
 
 ## Browser
 

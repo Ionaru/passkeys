@@ -185,6 +185,21 @@ const withClientData = (response: RegistrationResponse, clientDataJSON: string) 
   response: { ...response.response, clientDataJSON },
 });
 
+/**
+ * The same response with another signature counter, which the software authenticator always sets to 0. No signature covers
+ * it, because the attestation is `none`. The counter follows the hash of the relying party ID and the flags.
+ */
+const withRegistrationCounter = async (response: RegistrationResponse, counter: number) => {
+  const bytes = new Uint8Array(base64URLStringToBuffer(response.response.attestationObject));
+  const hash = await hashBytes(new TextEncoder().encode(rpId));
+  const hashStart = bytes.findIndex((_byte, index) =>
+    hash.every((byte, offset) => bytes[index + offset] === byte),
+  );
+  expect(hashStart).toBeGreaterThan(0);
+  new DataView(bytes.buffer).setUint32(hashStart + hash.length + 1, counter);
+  return { ...response, response: { ...response.response, attestationObject: encodeBytes(bytes) } };
+};
+
 const withUserHandle = (response: AuthenticationResponse, handle: unknown) => ({
   ...response,
   response: { ...response.response, userHandle: handle },
@@ -363,6 +378,10 @@ test('the user handle of a user ID is its base64url text', () => {
   expect(userHandleFromUserId('user-1')).toBe(userHandle);
 });
 
+test('the user handle of a user ID with multibyte characters has its UTF-8 bytes', () => {
+  expect(userHandleFromUserId('zoë-€-😀')).toBe('em_Dqy3igqwt8J-YgA');
+});
+
 test.each([
   { description: 'an empty user ID', userId: '' },
   { description: 'a user ID of 65 bytes', userId: 'a'.repeat(65) },
@@ -383,6 +402,16 @@ test('a default registration response verifies and describes the new passkey', a
     transports: [],
   });
   expect(verified.publicKey).toMatch(/^[A-Za-z0-9_-]+$/u);
+});
+
+test('a verified registration has the signature counter of the authenticator', async () => {
+  const { response, expectedChallenge } = await register();
+  const verified = await verifyRegistrationOf(
+    await withRegistrationCounter(response, 7),
+    expectedChallenge,
+  );
+
+  expect(verified.counter).toBe(7);
 });
 
 test.each([

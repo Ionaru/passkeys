@@ -20,7 +20,7 @@ import { createRecordingUnitOfWork } from './recording-unit-of-work.ts';
 
 export const ceremonyOrigin: string = 'https://example.com';
 
-export const ceremonyRelyingPartyId: string = 'example.com';
+const ceremonyRelyingPartyId = 'example.com';
 
 export const uuidPattern: RegExp =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -129,7 +129,7 @@ export function encodeBase64URLText(text: string): string {
   return encodeBase64URL(new TextEncoder().encode(text));
 }
 
-export function encodeBase64URL(bytes: Uint8Array): string {
+function encodeBase64URL(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
