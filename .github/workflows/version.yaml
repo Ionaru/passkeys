@@ -8,8 +8,7 @@ on:
 # once and referenced below.
 env:
   CHECKOUT_ACTION: &checkout actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-  SETUP_NODE_ACTION: &setup-node actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-  SETUP_PNPM_ACTION: &setup-pnpm pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+  SETUP_PNPM_ACTION: &setup-pnpm pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
   CHANGESETS_ACTION: &changesets changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
 
 # Opens or updates the "Version packages" pull request. It never publishes:
@@ -24,15 +23,12 @@ jobs:
     steps:
       - name: Checkout
         uses: *checkout
-      - name: Setup pnpm
+      - name: Setup pnpm and Node, install dependencies
         uses: *setup-pnpm
-      - name: Setup Node
-        uses: *setup-node
         with:
-          node-version: 24
-          cache: pnpm
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+          runtime: node@24
+          cache: true
+          require-lockfile: true
       - name: Create or update the version pull request
         uses: *changesets
         with:
