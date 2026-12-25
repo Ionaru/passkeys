@@ -1,0 +1,82 @@
+# Tests effect, fresh and qwik with the framework versions that their ranges
+# allow, because ci.yaml only tests the versions in the lockfile. The weekly run
+# finds a new framework release that breaks a package.
+name: Compatibility
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '23 5 * * 1'
+
+# Pinned action versions (commit SHAs to prevent supply chain attacks), defined
+# once and referenced below.
+env:
+  CHECKOUT_ACTION: &checkout actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+  SETUP_PNPM_ACTION: &setup-pnpm pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+  SETUP_DENO_ACTION: &setup-deno denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: *checkout
+      - name: Setup pnpm and Node
+        uses: *setup-pnpm
+        with:
+          runtime: node@24
+          install: false
+      - name: List the framework versions
+        id: list
+        run: |
+          matrix="$(node scripts/framework-version.ts list)"
+          echo "matrix=$matrix" | tee -a "$GITHUB_OUTPUT"
+
+  test:
+    name: ${{ matrix.package }} ${{ matrix.version }}
+    needs: versions
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.versions.outputs.matrix) }}
+    env:
+      PACKAGE: ${{ matrix.package }}
+      VERSION: ${{ matrix.version }}
+    steps:
+      - name: Checkout
+        uses: *checkout
+      - name: Setup pnpm and Node
+        uses: *setup-pnpm
+        with:
+          runtime: node@24
+          cache: true
+          save-cache: false
+          install: false
+      - name: Pin the framework version
+        run: node scripts/framework-version.ts pin "$PACKAGE" "$VERSION"
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+      - name: Check the installed framework version
+        run: node scripts/framework-version.ts verify "$PACKAGE" "$VERSION"
+      - name: Check types
+        run: pnpm --filter "./packages/$PACKAGE" typecheck
+      - name: Test
+        run: pnpm exec vitest run --project 'unit*' "packages/$PACKAGE"
+      # The other versions only run in Node, to keep the matrix fast.
+      - name: Setup Deno
+        if: matrix.lowest
+        uses: *setup-deno
+        with:
+          deno-version: v2.9.x
+      - name: Deno smoke test
+        if: matrix.lowest
+        # Fresh reads the environment while it loads.
+        run: deno test --allow-env "runtime-tests/${PACKAGE}_test.ts"

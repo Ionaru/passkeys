@@ -50,8 +50,8 @@ with `deno publish`: `packages/core` (`@ionaru/passkeys`), `packages/effect` (`@
   - Run a function of core through `attempt` (`src/server/attempt.ts`): it turns a `PasskeyError` into the package's own error, logs
     the reason, and makes everything else a defect.
   - Effect reads a body without a `Content-Type` as JSON, so every handler with a payload goes through `withContentType`.
-  - `effect/http-api` is unstable. After an Effect release, run the tests with it and with 4.0.0, by an `overrides` entry in a copy
-    of the repo, and update the tested versions in the README.
+  - `effect/http-api` is unstable. `compatibility.yaml` tests a new Effect release. When it passes, update the tested versions in the
+    README.
 - Adapters (`effect`, `fresh`, `qwik`) depend on core through `"@ionaru/passkeys": "workspace:*"`.
 - Source is `.ts` with `.ts` import extensions. Exports point at `./src/*.ts`; there is no build step.
 - Everything exported has an explicit type (`isolatedDeclarations`).
@@ -72,6 +72,10 @@ with `deno publish`: `packages/core` (`@ionaru/passkeys`), `packages/effect` (`@
   `Deno.env` that Fresh reads while it loads.
 - Tests of `qwik` send requests through Qwik Router's own request handler, in the project `unit-qwik`. No build runs: an
   alias in `vitest.config.ts` replaces the module that Qwik's Vite plugin generates.
+- `compatibility.yaml` tests `effect`, `fresh` and `qwik` with the lowest framework version in their range, the newest patch of every
+  minor and every prerelease in the range. `scripts/framework-versions.ts` picks them, and only reads caret ranges. To reproduce a job,
+  run `node scripts/framework-version.ts pin <package> <version>` and `pnpm install --no-frozen-lockfile` in a copy of the repo:
+  `pin` rewrites the manifests and the smoke tests.
 - `runtime-tests/` holds the Deno smoke test, using `Deno.test` and `node:assert`.
 - Vitest's typecheck project uses the explicit `tsconfig.typecheck.json`. Without one it checks no file.
 
