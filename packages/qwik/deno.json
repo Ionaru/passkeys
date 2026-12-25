@@ -1,6 +1,6 @@
 {
   "name": "@ionaru/qwik-passkeys",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "license": "MIT",
   "exports": {
     "./server": "./src/server/mod.ts",
