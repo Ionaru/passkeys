@@ -5,12 +5,12 @@ Effect package, the Qwik plugin and version 2 of the Fresh plugin are written bu
 
 ## Packages
 
-| Directory         | Name                      | Version | Notes                                                  |
-| ----------------- | ------------------------- | ------- | ------------------------------------------------------ |
-| `packages/core`   | `@ionaru/passkeys`        | 0.0.0   | Core: `./api`, `./server`, `./client`, `./testing`.    |
-| `packages/effect` | `@ionaru/effect-passkeys` | 0.0.0   | Effect 4 `HttpApi`, depends on core and `effect`       |
-| `packages/fresh`  | `@ionaru/fresh-passkeys`  | 1.1.0   | Fresh 2.x plugin, depends on core and `@fresh/core`    |
-| `packages/qwik`   | `@ionaru/qwik-passkeys`   | 0.0.0   | Qwik v2 plugin, depends on core and `@qwik.dev/router` |
+| Directory         | Name                      | JSR                                                                                                                         | Notes                                                  |
+| ----------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `packages/core`   | `@ionaru/passkeys`        | [![JSR version](https://jsr.io/badges/@ionaru/passkeys?style=for-the-badge)](https://jsr.io/@ionaru/passkeys)               | Core: `./api`, `./server`, `./client`, `./testing`.    |
+| `packages/effect` | `@ionaru/effect-passkeys` | [![JSR version](https://jsr.io/badges/@ionaru/effect-passkeys?style=for-the-badge)](https://jsr.io/@ionaru/effect-passkeys) | Effect 4 `HttpApi`, depends on core and `effect`       |
+| `packages/fresh`  | `@ionaru/fresh-passkeys`  | [![JSR version](https://jsr.io/badges/@ionaru/fresh-passkeys?style=for-the-badge)](https://jsr.io/@ionaru/fresh-passkeys)   | Fresh 2.x plugin, depends on core and `@fresh/core`    |
+| `packages/qwik`   | `@ionaru/qwik-passkeys`   | [![JSR version](https://jsr.io/badges/@ionaru/qwik-passkeys?style=for-the-badge)](https://jsr.io/@ionaru/qwik-passkeys)     | Qwik v2 plugin, depends on core and `@qwik.dev/router` |
 
 ## Stack
 
