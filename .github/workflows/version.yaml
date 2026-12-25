@@ -32,6 +32,4 @@ jobs:
       - name: Create or update the version pull request
         uses: *changesets
         with:
-          version: pnpm changeset:version
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          version-script: pnpm changeset:version
