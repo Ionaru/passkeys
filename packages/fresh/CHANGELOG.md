@@ -1,5 +1,16 @@
 # @ionaru/fresh-passkeys
 
+## 2.0.0
+
+### Major Changes
+
+- 2b8509a: Version 2 is built on `@ionaru/passkeys`. The storage port, several settings and some answers changed: read `docs/upgrading-to-2.md` before you upgrade. Passkeys that are already registered keep working.
+
+### Patch Changes
+
+- Updated dependencies [c97bfe3]
+  - @ionaru/passkeys@0.1.0
+
 ## [1.1.0] - 2026-12-22
 
 Security release. Every earlier version, including the `next` prereleases, is
